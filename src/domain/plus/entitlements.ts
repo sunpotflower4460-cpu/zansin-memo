@@ -25,6 +25,7 @@ const paid: Set<EntitlementStatus> = new Set<PaidStatus>(['active', 'trial_activ
 export function plusRights(status: EntitlementStatus) {
   const advanced = paid.has(status);
   return { arrangeMap: advanced, atelierAdvanced: advanced, composeWork: advanced, requestFixtureAi: advanced,
+    atelierAI: { workbench: advanced, draft: advanced },
     core: true, viewSaved: true, editSavedText: true, reexportSavedWork: true, exportAndDelete: true } as const;
 }
 

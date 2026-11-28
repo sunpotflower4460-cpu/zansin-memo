@@ -1,10 +1,11 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
+import { createIdeaDraw } from '../domain/plus/ideaDraw';
 
 type SemanticResult = { status: 'semantic' | 'assets' | 'unavailable'; scores: number[] };
 const language = Platform.OS === 'ios' ? requireOptionalNativeModule<{
   canCraft?(): Promise<boolean>;
-  craftIdea?(aim: string, excerpts: string[]): Promise<{ title: string; body: string } | null>;
+  drawIdea?(aim: string, excerpts: string[], previous: string, avoidTitles: string[]): Promise<unknown>;
   findSimilarities(center: string, notes: string[]): Promise<SemanticResult>;
   prepareModel(text: string): Promise<boolean>;
 }>('KizashiLanguage') : null;
@@ -18,13 +19,9 @@ export async function prepareSemanticModel(center: string): Promise<boolean> {
   return language?.prepareModel(center).catch(() => false) ?? false;
 }
 
-export async function localCraftAvailability(): Promise<boolean> {
-  return language?.canCraft?.().catch(() => false) ?? false;
+export async function localIdeaAvailability(): Promise<boolean> {
+  return Boolean(language?.drawIdea && await language.canCraft?.().catch(() => false));
 }
 
-export async function generateLocalCraft(aim: string, excerpts: string[]) {
-  const result = await language?.craftIdea?.(aim, excerpts);
-  if (!result || typeof result.title !== 'string' || typeof result.body !== 'string' ||
-      !result.title.trim() || !result.body.trim() || result.title.length > 160 || result.body.length > 2400) return undefined;
-  return { title: result.title.trim(), body: result.body.trim() };
-}
+export const drawLocalIdea = createIdeaDraw(async ({ aim, excerpts, previous, avoidTitles }) =>
+  language?.drawIdea?.(aim, excerpts, previous, avoidTitles));

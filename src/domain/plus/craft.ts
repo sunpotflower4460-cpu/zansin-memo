@@ -18,7 +18,22 @@ export type CraftStep = readonly [cue: CraftCue, label: string];
 type RecipePreview = { summary: string; uses: string[]; steps: readonly [CraftStep, CraftStep, CraftStep]; extra?: CraftStep };
 export type CraftCandidate = CraftIdea & {
   recipe: CraftRecipe; generator: 'recipe' | 'on_device'; parts: CraftPart[];
+  twist?: string;
 } & Partial<RecipePreview>;
+
+const craftTwists = [
+  { id: 'relay', title: 'ひと工夫リレー', cue: '一人ずつ変えて次へ渡す',
+    body: '最初の人がこの案を一度試す。次の人はその結果を受け取り、やり方を一か所だけ変えて試す。二つの結果を並べ、一番変わったことを一行で残す。' },
+  { id: 'time', title: '時間を変えて', cue: '別の時間にもう一度試す',
+    body: 'まず一度試して、残った印象を一言で書く。別の時間帯に同じ形で試し、その時にだけ気づいたことを一言添える。二つの時間の記録を一枚に並べる。' },
+  { id: 'title', title: 'あとから題名', cue: '題名を伏せて一緒に名づける',
+    body: 'はじめの題名を伏せたままこの案を試す。最後に、試した人が感じたことから題名を一つ考える。先にあった題名を開き、二つを並べて見え方の違いを楽しむ。' },
+] as const;
+
+export function craftDrawOptions(base: CraftCandidate) {
+  return craftTwists.map(({ id, title, cue, body }) => ({ id, value: { ...base,
+    title: `${base.title}・${title}`, body: `${base.body}\n\n${title}\n${body}`, summary: cue, twist: cue } }));
+}
 
 const extraStep = {
   letter: { heading: '追伸', action: 'この一節を添え、返事に書きたい言葉をひとつ尋ねる。',

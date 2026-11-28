@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adoptCraft, createAtelier, readCraftEvidence, saveAtelierText, trackPin } from '../domain/plus/atelier';
-import { composeCraft, craftExcerpts, craftPart, craftRecipes, defaultCraftExcerpt } from '../domain/plus/craft';
+import { adoptCraft, appendAtelierIdea, createAtelier, readCraftEvidence, saveAtelierText, trackPin } from '../domain/plus/atelier';
+import { composeCraft, craftDrawOptions, craftExcerpts, craftPart, craftRecipes, defaultCraftExcerpt } from '../domain/plus/craft';
 import { requirePlusAccess } from '../domain/plus/entitlements';
+import { createIdeaDraw, type IdeaDrawPrompt } from '../domain/plus/ideaDraw';
 import { rankInsights, settleInsight, shortlistInsights } from '../domain/plus/insights';
 import { indexMap } from '../domain/plus/map';
 import { studioAtlas, studioRoute, topicConstellations } from '../domain/plus/studioAtlas';
+import { textDigest } from '../domain/plus/sources';
 import { makeConnection } from './gardenModel';
 import { emptyStoreV3, parseStoreV3, serializeStoreV3 } from './gardenV3Model';
 import { PLUS_KEYS } from './gardenV3Storage';
@@ -108,6 +110,56 @@ test('changing the clue changes how a reader can try the same opening excerpt', 
   }
 });
 
+test('recipe draws add distinct actions with the same original excerpts and preserve those sources on adoption', () => {
+  const options = craftDrawOptions(candidate);
+  assert.equal(new Set(options.map(({ value }) => value.body)).size, 3);
+  assert.equal(new Set(options.map(({ value }) => value.twist)).size, 3);
+  for (const { value } of options) {
+    assert.ok(value.body.startsWith(candidate.body + '\n\n'));
+    assert.deepEqual(value.parts, parts);
+    assert.deepEqual(value.uses, candidate.uses);
+    const adopted = adoptCraft({ ...args, candidate: value }).apply(store);
+    assert.ok(!('rejected' in adopted));
+    assert.equal(adopted.atelierRevisions[0].title, value.title);
+    assert.deepEqual(adopted.atelierSuggestions[0].evidence.map(({ quote }) => quote), parts.map(({ quote }) => quote));
+  }
+});
+
+test('the AI draw uses the selected card, bounds native input and rejects repeat or malformed results', async () => {
+  const original = { title: '元の案', body: '最初の方法。' };
+  const chosen = { title: '前の案', body: '🌱'.repeat(604) };
+  const different = { title: '次の案', body: '二人が別の場所で試す。' };
+  const inputs: IdeaDrawPrompt[] = [];
+  const results = [{ title: ' 前の案！', body: different.body }, { title: '題名だけ' }, different];
+  const draw = createIdeaDraw(async (prompt) => { inputs.push(prompt); return results.shift(); });
+  const request = { aim: '体験にする', excerpts: ['あ'.repeat(140), '二つ目の一節'], previous: chosen, seen: [original], allowed: () => true };
+  assert.equal((await draw(request)).status, 'duplicate');
+  assert.equal((await draw(request)).status, 'unavailable');
+  assert.deepEqual(await draw(request), { status: 'ready', idea: different });
+  assert.equal(inputs[0].previous, '🌱'.repeat(600));
+  assert.deepEqual(inputs[0].avoidTitles, [original.title, chosen.title]);
+  assert.deepEqual(inputs[0].excerpts, ['あ'.repeat(120), '二つ目の一節']);
+});
+
+test('generation honors permission changes and keeps the native call single-flight until it settles', async () => {
+  const deferred = Promise.withResolvers<{ title: string; body: string }>();
+  let allowed = false;
+  let calls = 0;
+  const draw = createIdeaDraw(async () => { calls++; return deferred.promise; });
+  const request = { aim: '別の遊びにする', excerpts: [], previous: { title: '下書き', body: '発想の最初の一行' }, seen: [], allowed: () => allowed };
+  assert.equal((await draw(request)).status, 'blocked');
+  assert.equal(calls, 0);
+  allowed = true;
+  const pending = draw(request);
+  assert.equal((await draw(request)).status, 'busy');
+  assert.equal(calls, 1);
+  allowed = false;
+  deferred.resolve({ title: '候補', body: '違うやり方で試す。' });
+  assert.equal((await pending).status, 'blocked');
+  allowed = true;
+  assert.equal((await draw(request)).status, 'ready');
+});
+
 test('adoption saves all ingredients and a work source atomically and can be retried after a write failure', async () => {
   const storage = new FakeStorage({ [PLUS_KEYS.main]: serializeStoreV3(store) });
   const writer = new GardenV3Writer(storage, store);
@@ -183,6 +235,31 @@ test('an existing branch keeps its text and pins and rejects adoption after a co
   assert.equal(saved.atelierSuggestions[0].craft?.generator, 'on_device');
   assert.equal(saved.atelierSuggestions[0].craft?.uses, undefined);
   assert.equal(saved.atelierRevisions.length, 0);
+});
+
+test('adopting a draft AI card appends once, preserves pins and lineage and rejects a newer draft', async () => {
+  const writer = new GardenV3Writer(new FakeStorage(), store);
+  assert.equal((await writer.run(adoptCraft(args))).ok, true);
+  const expected = writer.getSnapshot().atelierDrafts[0].editRevision;
+  assert.equal((await writer.run(trackPin({ target: { ...target, expected }, id: 'pin', range: { start: 0, end: 4 }, at }))).ok, true);
+  const before = writer.getSnapshot().atelierDrafts[0];
+  const idea = { title: '音を渡す遊び', body: '聞いた音を別の人が絵で返す。' };
+  const draw = { id: 'ai-draw', idea, baseTextDigest: textDigest(before.text), at };
+  const current = { ...target, expected: before.editRevision };
+  assert.ok('rejected' in appendAtelierIdea({ ...current, expected: current.expected - 1 }, draw).apply(writer.getSnapshot()));
+  assert.ok('rejected' in appendAtelierIdea(current, { ...draw, baseTextDigest: textDigest('別の文') }).apply(writer.getSnapshot()));
+  const apply = appendAtelierIdea(current, draw);
+  assert.equal((await writer.run(requirePlusAccess(apply, () => false))).ok, false);
+  assert.equal((await writer.run(apply)).ok, true);
+  assert.equal((await writer.run(apply)).ok, true);
+  const result = writer.getSnapshot();
+  assert.equal(result.atelierDrafts[0].text, `${before.text}\n\n${idea.title}\n${idea.body}`);
+  assert.deepEqual(result.atelierDrafts[0].pinnedExcerpts, before.pinnedExcerpts);
+  assert.deepEqual(result.atelierSuggestions.at(-1)?.processingRootSeedIds, before.lineage.rootSeedIds);
+  assert.deepEqual(result.atelierSuggestions.at(-1)?.evidence, []);
+  assert.equal(result.atelierRevisions[0].text, before.text);
+  assert.equal(result.atelierSuggestions.length, 2);
+  assert.equal(parseStoreV3(serializeStoreV3(result)).ok, true);
 });
 
 test('a blank existing draft takes the chosen idea title and can become a work without duplicating the project', () => {

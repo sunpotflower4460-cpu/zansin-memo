@@ -31,6 +31,7 @@ test('expired, refunded and unknown access keep core and saved work rights', () 
     const rights = plusRights(status);
     assert.equal(rights.core && rights.viewSaved && rights.editSavedText && rights.reexportSavedWork && rights.exportAndDelete, true);
     assert.equal(rights.arrangeMap || rights.atelierAdvanced || rights.composeWork || rights.requestFixtureAi, false);
+    assert.deepEqual(rights.atelierAI, { workbench: false, draft: false });
   }
 });
 

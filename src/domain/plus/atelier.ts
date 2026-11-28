@@ -3,7 +3,8 @@ import { withCoreCommand } from '../../data/gardenV3Writer';
 import { promoteToSprout } from '../gardenCommands';
 import type { Seed } from '../types';
 import type { AtelierDraft, AtelierProject, AtelierRevision, AtelierSuggestion, GardenStoreV3, MapReturnContext, SourceRef, SourceSnapshot } from './contracts';
-import type { CraftCandidate } from './craft';
+import type { CraftCandidate, CraftIdea } from './craft';
+import { readDrawnIdea } from './ideaDraw';
 import { isTextBoundary, mergeLineage, readSource, sameSourceRef, snapshotSource, textDigest, validTextRange } from './sources';
 
 export type DraftTarget = { projectId: string; branchId: string; expected: number };
@@ -267,6 +268,30 @@ export function insertAtelierExample(target: DraftTarget, args: { id: string; st
       insertedSuggestionIds: [...draft.insertedSuggestionIds, suggestion.id], lineage: mergeLineage(draft.lineage, { status: 'known', rootSeedIds: suggestion.processingRootSeedIds }),
       editRevision: draft.editRevision + 1, updatedAt: args.at });
   });
+}
+
+export function appendAtelierIdea(target: DraftTarget, args: { id: string; idea: CraftIdea; baseTextDigest: string; at: string }): PlusCommand {
+  const requestId = `draft-idea:${args.id}`;
+  return { id: requestId, apply: (store) => {
+    const prior = store.atelierSuggestions.find(({ id }) => id === args.id);
+    if (prior) return prior.requestId === requestId && prior.projectId === target.projectId && prior.branchId === target.branchId
+      ? store : { rejected: 'この案は別の下書きに保存されています。' };
+    const draft = store.atelierDrafts.find(({ projectId, branchId }) => projectId === target.projectId && branchId === target.branchId);
+    const project = store.atelierProjects.find(({ id }) => id === target.projectId);
+    if (!draft || project?.activeBranchId !== target.branchId || draft.editRevision !== target.expected ||
+        textDigest(draft.text) !== args.baseTextDigest) return { rejected: '下書きが更新されました。開き直してから案を引けます。' };
+    const idea = readDrawnIdea(args.idea);
+    if (!idea || !draft.text.trim()) return { rejected: '下書きと案の内容を確認してください。' };
+    const suggestion: AtelierSuggestion = {
+      id: args.id, requestId, resultId: args.id, projectId: target.projectId, branchId: target.branchId,
+      baseEditRevision: draft.editRevision, baseTextDigest: args.baseTextDigest, kind: 'outline', content: idea.body,
+      craft: { generator: 'on_device', title: idea.title }, evidence: [], processingRootSeedIds: draft.lineage.rootSeedIds,
+      permissionEpochs: {}, decision: 'inserted', availability: 'ready', createdAt: args.at, insertedAt: args.at,
+    };
+    const next = { ...draft, text: `${draft.text}\n\n${idea.title}\n${idea.body}`,
+      insertedSuggestionIds: [...draft.insertedSuggestionIds, args.id], editRevision: draft.editRevision + 1, updatedAt: args.at };
+    return replaceDraft({ ...store, atelierSuggestions: [...store.atelierSuggestions, suggestion] }, draft, next);
+  } };
 }
 
 /** Commit the chosen recipe, exact ingredients, draft and optional work source in one writer operation. */

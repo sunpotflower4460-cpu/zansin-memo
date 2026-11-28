@@ -11,6 +11,7 @@ import { toSeedSnippet } from '../utils/seedText';
 import type { AtelierRevision, MapReturnContext } from '../domain/plus/contracts';
 import { createAtelier } from '../domain/plus/atelier';
 import { currentEntitlement, plusRights, requirePlusAccess, type VerifiedEntitlement } from '../domain/plus/entitlements';
+import type { AtelierAIPlace } from '../domain/plus/ideaDraw';
 import { indexMap } from '../domain/plus/map';
 import { createId } from '../utils/ids';
 import { theme } from '../styles/theme';
@@ -81,6 +82,7 @@ function PreviewGarden({ writer, onClose }: { writer: GardenV3Writer; onClose?: 
   const canArrange = React.useCallback(() => enabled.map && rightsNow().arrangeMap, [rightsNow]);
   const canRequest = React.useCallback(() => enabled.proposals && rightsNow().requestFixtureAi, [rightsNow]);
   const canUseAtelier = React.useCallback(() => enabled.atelier && rightsNow().atelierAdvanced, [rightsNow]);
+  const canDrawAI = React.useCallback((place: AtelierAIPlace) => enabled.atelier && enabled.proposals && rightsNow().atelierAI[place], [rightsNow]);
   const canCompose = React.useCallback(() => enabled.collection && rightsNow().composeWork, [rightsNow]);
   const creating = React.useRef(false);
   const createAttempt = React.useRef<{ key: string; args: Parameters<typeof createAtelier>[0] }>(undefined);
@@ -254,7 +256,7 @@ function PreviewGarden({ writer, onClose }: { writer: GardenV3Writer; onClose?: 
       }}
       onNew={() => void openAtelier()} onCraft={() => setCraft({ seedIds: [] })} onResume={setAtelier} />}
     {atelier && <View style={[plusStyles.full, (collection || craft) && { display: 'none' }]}><PlusAtelierScreen writer={writer} projectId={atelier} advanced={enabled.atelier && rights.atelierAdvanced} comparison={comparison}
-      canUseAdvanced={canUseAtelier} onCraft={setCraft} onBack={() => setAtelier(undefined)}
+      canUseAdvanced={canUseAtelier} canUseAI={() => canDrawAI('draft')} onCraft={setCraft} onBack={() => setAtelier(undefined)}
       onCreateWork={enabled.collection && rights.composeWork ? (source) => { if (canCompose()) setCollection({ source }); } : undefined}
       onOriginMap={(context) => { setOrigin({ ...context }); setAtelier(undefined); setAtelierList(false); setAi(undefined); atelierReturn.current = undefined;
         if (comparison && !showFreeMap) setManualMap('origin'); }} /></View>}
@@ -264,7 +266,7 @@ function PreviewGarden({ writer, onClose }: { writer: GardenV3Writer; onClose?: 
         onCraft={() => { if (canUseMaterials()) setCraft({ seedIds: materialNotes.map(({ id }) => id) }); }} />
     </View>}
     {craft && <StudioCraftBench start={craft} writer={writer} advanced={rights.atelierAdvanced && enabled.atelier} canUse={canUseAtelier}
-      canUseAI={canRequest} canCompose={canCompose} onBack={() => setCraft(undefined)}
+      canUseAI={() => canDrawAI('workbench')} canCompose={canCompose} onBack={() => setCraft(undefined)}
       onDraft={(id) => { setCraft(undefined); closeMaterials(false); setAtelier(id); }}
       onWork={(id, source) => { setCraft(undefined); closeMaterials(false); setAtelier(id); setCollection({ source }); }} />}
     {collection && <PlusCollectionScreen writer={writer} source={collection.source} canCompose={enabled.collection && rights.composeWork}

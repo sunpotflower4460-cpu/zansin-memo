@@ -10,7 +10,7 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXEC });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ja-JP' });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'ja-JP', reducedMotion: 'reduce' });
     const errors = [];
     const external = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -160,6 +160,31 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     const dockBefore = await workAction.boundingBox();
     assert.ok(dockBefore && dockBefore.y + dockBefore.height <= 844);
     await shot('craft-roles');
+    const draw = button('別案を引く');
+    const deck = page.getByTestId('studio-idea-deck');
+    const deckTitle = deck.getByRole('heading').last();
+    await draw.click();
+    assert.equal(await deckTitle.textContent(), '音のあとに写真が届く便り');
+    await shot('draw-original');
+    await button('レシピで引く').click();
+    const firstDraw = await deckTitle.textContent();
+    await shot('draw-revealed');
+    const drawn = [firstDraw];
+    for (let i = 0; i < 2; i++) {
+      await button('レシピでもう一案').click();
+      drawn.push(await deckTitle.textContent());
+    }
+    assert.equal(new Set(drawn).size, 3);
+    assert.ok(drawn.every((title) => title.startsWith('音のあとに写真が届く便り・')));
+    assert.equal(await button('レシピでもう一案').isDisabled(), true);
+    await button('前のカード').press('Space');
+    assert.equal(await deckTitle.textContent(), drawn[1]);
+    await button('元の案に戻る').click();
+    assert.equal(await deckTitle.textContent(), '音のあとに写真が届く便り');
+    await button('次のカード').click();
+    assert.equal(await deckTitle.textContent(), firstDraw);
+    await button('案を引く画面から作業台へ戻る').click();
+    assert.equal(await heading(firstDraw).count(), 0);
     assert.equal((await read()).atelierProjects.length, 0);
     await button('作業台を閉じる').click();
     await heading('メモを読み比べる').waitFor();
@@ -191,6 +216,8 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     }
     const dock = await workAction.boundingBox();
     assert.ok(dock && dock.height >= 44 && dock.y + dock.height <= 568);
+    const drawBox = await draw.boundingBox();
+    assert.ok(drawBox && drawBox.height >= 44 && drawBox.y + drawBox.height <= dock.y);
     for (const step of await flow.getByText(/一枚選ぶ|一言添える|翌日また探す/).all()) {
       const rect = await step.boundingBox();
       assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= 320 && rect.y + rect.height <= dock.y,
@@ -220,13 +247,20 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     const before = await read();
     assert.equal(before.atelierProjects.length, 0);
     assert.equal(before.collectionItems.length, 0);
+    await draw.click();
+    await button('レシピで引く').click();
+    const chosenTitle = await deckTitle.textContent();
+    assert.match(chosenTitle, /^一枚から始まる日記・/);
+    await button('この案を作業台へ').click();
+    await heading(chosenTitle).waitFor();
+    await shot('draw-workbench');
     await workAction.click();
     const draft = await read();
     assert.equal(draft.atelierProjects.length, 1);
     assert.equal(draft.atelierRevisions.length, 1);
     assert.equal(draft.atelierSuggestions[0].evidence.length, 3);
     assert.equal(draft.collectionItems.length, 0);
-    assert.equal(await page.getByLabel('作品の題名').inputValue(), title);
+    assert.equal(await page.getByLabel('作品の題名').inputValue(), chosenTitle);
     await button('紙面を確認').click();
     await heading('作品のプレビュー').waitFor();
     await shot('craft-paper');
@@ -245,6 +279,7 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('作品を開く').click();
     const saved = await read();
     assert.equal(saved.collectionRevisions[0].textSnapshot, saved.atelierRevisions[0].text);
+    assert.equal(saved.collectionRevisions[0].title, chosenTitle);
     assert.equal(saved.collectionRevisions[0].atelierRevisionId, saved.atelierRevisions[0].id);
     assert.deepEqual(saved.collectionRevisions[0].materialSnapshotIds, []);
     await workSources.click();
@@ -263,15 +298,25 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('作品集に戻る').click();
     await button('その他に戻る').click();
     await button('アトリエを開く').click();
-    await button(title + 'を再開').click();
+    await button(chosenTitle + 'を再開').click();
     await button('残した版').click();
     await button('作業台で使った一節').click();
     for (const [i, { quote }] of saved.atelierSuggestions[0].evidence.entries()) {
       await button(materialLabels[i]).click();
       await page.getByText('「' + quote + '」', { exact: true }).last().waitFor();
     }
+    await button('書く').click();
+    await shot('draft-ai-entry');
+    await button('下書きからAIで別案を引く').click();
+    await deck.getByText('下書きの冒頭', { exact: true }).waitFor();
+    await deck.getByText('端末内AIは対応するiPhoneで使えます。', { exact: true }).waitFor();
+    assert.equal(await deckTitle.textContent(), chosenTitle);
+    await shot('draft-draw');
+    await button('案を引く画面から下書きへ戻る').click();
+    assert.equal(await page.getByLabel('アトリエの下書き').inputValue(), saved.atelierRevisions[0].text);
+    assert.deepEqual((await read()).atelierSuggestions, saved.atelierSuggestions);
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
-    console.log('PASS 64-note discovery, visual recipes at 320px, on-demand text, keyboard selection, and individual sources in the work after reload');
+    console.log('PASS 64-note discovery, distinct draws and keyboard comparison, chosen work and its sources after reload, and the draft AI entry');
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });

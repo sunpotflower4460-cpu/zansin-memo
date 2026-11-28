@@ -4,28 +4,30 @@ import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimen
 import type { GardenV3Writer } from '../data/gardenV3Writer';
 import { adoptCraft, type DraftTarget } from '../domain/plus/atelier';
 import type { AtelierRevision } from '../domain/plus/contracts';
-import { composeCraft, craftExcerpts, craftPart, craftRecipes, craftRoles, defaultCraftExcerpt, type CraftCandidate, type CraftPart, type CraftRecipe } from '../domain/plus/craft';
+import { composeCraft, craftDrawOptions, craftExcerpts, craftPart, craftRecipes, craftRoles, defaultCraftExcerpt, type CraftCandidate, type CraftPart, type CraftRecipe } from '../domain/plus/craft';
 import { requirePlusAccess } from '../domain/plus/entitlements';
 import { indexMap } from '../domain/plus/map';
-import { textDigest } from '../domain/plus/sources';
+import { readSource, textDigest } from '../domain/plus/sources';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { PlusInput, buttonSelectionProps } from './PlusUI';
 import { StudioCraftEvidence } from './StudioCraftSources';
 import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow, StudioCraftMark } from './StudioCraftVisuals';
-import { generateLocalCraft, localCraftAvailability } from './studioLanguage';
-import { StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
+import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
+import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 export type CraftStart = { seedIds: string[]; quotes?: string[]; target?: DraftTarget };
 type Props = {
   start: CraftStart; writer: GardenV3Writer; advanced: boolean; canUse: () => boolean; canUseAI: () => boolean; canCompose: () => boolean;
   onBack: () => void; onDraft: (id: string) => void; onWork: (id: string, revision: AtelierRevision) => void;
 };
+type RecipeDraws = { cards: DrawnCard<CraftCandidate>[]; activeId?: string };
 
 export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, canCompose, onBack, onDraft, onWork }: Props) {
   const { width, fontScale } = useWindowDimensions();
   const stacked = width < 310 || fontScale > 1.35;
   const compact = !stacked && width < 360;
+  const shortActions = !stacked && width < 420;
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const index = React.useMemo(() => indexMap(store.seeds, store.connections), [store.seeds, store.connections]);
   const [parts, setParts] = React.useState<CraftPart[]>(() => [...new Set(start.seedIds)].slice(0, 3).flatMap((id, i) => {
@@ -40,21 +42,13 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
   const [picking, setPicking] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const [limit, setLimit] = React.useState(12);
-  const [aiReady, setAiReady] = React.useState(false);
-  const [ai, setAi] = React.useState<{ base: CraftCandidate; result: CraftCandidate }>();
-  const [showAI, setShowAI] = React.useState(false);
+  const [draws, setDraws] = React.useState<Partial<Record<CraftRecipe, RecipeDraws>>>({});
+  const [deckOpen, setDeckOpen] = React.useState(false);
   const [detail, setDetail] = React.useState<'body' | 'sources'>();
-  const [thinking, setThinking] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [notice, setNotice] = React.useState('');
-  const run = React.useRef(0);
   const saving = React.useRef(false);
   const attempt = React.useRef<{ candidate: CraftCandidate; toWork: boolean; args: Parameters<typeof adoptCraft>[0] }>(undefined);
-  React.useEffect(() => {
-    let mounted = true;
-    if (canUseAI()) void localCraftAvailability().then((ok) => { if (mounted) setAiReady(ok); });
-    return () => { mounted = false; run.current++; };
-  }, [canUseAI]);
 
   const current = React.useMemo(() => parts.map((part) => {
     const seed = index.byId.get(part.source.ref.seedId);
@@ -66,8 +60,9 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
     return idea ? [{ ...option, idea }] : [];
   }), [parts, stale]);
   const base = choices.find(({ id }) => id === recipe)?.idea;
-  const alternative = ai?.base === base ? ai?.result : undefined;
-  const candidate = showAI && alternative ? alternative : base;
+  const stack = draws[recipe];
+  const candidate = base && (stack?.cards.find(({ id }) => id === stack.activeId)?.value ?? base);
+  const usesAI = candidate?.generator === 'on_device';
   const canSaveWork = canCompose();
   const source = slot === undefined ? undefined : current[slot];
   const excerpts = React.useMemo(() => {
@@ -81,29 +76,32 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
     !parts.some((part, i) => i !== slot && part.source.ref.seedId === seed.id) && (!search || searchableText(seed).includes(search))),
   [index.live, parts, picking, search, slot]);
 
-  function cancelGeneration() { run.current++; setThinking(false); }
   function update(next: CraftPart[]) {
-    cancelGeneration(); setAi(undefined); setShowAI(false); setDetail(undefined); setNotice(''); setParts(next); setSlot(undefined); Keyboard.dismiss();
+    setDraws({}); setDeckOpen(false); setDetail(undefined); setNotice(''); setParts(next); setSlot(undefined); Keyboard.dismiss();
   }
   function selectSlot(i: number) {
     setSlot(i); setPicking(!current[i]); setQuery(''); setLimit(12); setNotice('');
   }
-  async function generate() {
-    if (!base || !canUse() || !canUseAI() || !aiReady) return;
-    const generation = ++run.current;
-    setThinking(true); setNotice('');
-    try {
-      const aim = craftRecipes.find((entry) => entry.id === recipe)!.aim;
-      const result = await generateLocalCraft(aim, base.parts.map((part) => part.quote));
-      if (run.current !== generation || !canUse() || !canUseAI()) return;
-      if (result) {
-        setAi({ base, result: { ...result, recipe: base.recipe, parts: base.parts, generator: 'on_device' } });
-        setShowAI(true); setDetail('body');
-      }
-      else setNotice('AIの案を作れませんでした。レシピの案を使うか、もう一度試せます。');
-    } catch {
-      if (run.current === generation) setNotice('AIの案を作れませんでした。レシピの案は下に残っています。');
-    } finally { if (run.current === generation) setThinking(false); }
+  function canDraw() {
+    if (!canUse()) return false;
+    const latest = writer.getSnapshot();
+    const target = start.target;
+    if (target && (!latest.atelierProjects.some(({ id, activeBranchId }) => id === target.projectId && activeBranchId === target.branchId) ||
+        !latest.atelierDrafts.some(({ projectId, branchId, editRevision }) => projectId === target.projectId &&
+          branchId === target.branchId && editRevision === target.expected))) return false;
+    return parts.every((part) => {
+      const live = readSource(latest.seeds, part.source.ref);
+      return live && live.title === part.title && textDigest(live.text) === part.source.textDigest && live.text.slice(part.start, part.end) === part.quote;
+    });
+  }
+  function keepCard(card: DrawnCard<CraftCandidate>) {
+    setDraws((before) => {
+      const currentStack = before[recipe];
+      const cards = [...(currentStack?.cards ?? []).filter(({ id }) => id !== card.id), card];
+      const recent = new Set(cards.filter(({ kind }) => kind === 'on_device').slice(-3).map(({ id }) => id));
+      return { ...before, [recipe]: { activeId: currentStack?.activeId,
+        cards: cards.filter(({ id, kind }) => kind === 'recipe' || id === currentStack?.activeId || recent.has(id)) } };
+    });
   }
   async function adopt(toWork: boolean) {
     if (!candidate || saving.current || !canUse() || (toWork && !canCompose())) return;
@@ -115,7 +113,8 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
           create: !start.target, saveVersion: toWork } };
       }
       const { args } = attempt.current;
-      const saved = await writer.run(requirePlusAccess(adoptCraft(args), () => canUse() && (!toWork || canCompose())));
+      const saved = await writer.run(requirePlusAccess(adoptCraft(args), () => canUse() && (!toWork || canCompose()) &&
+        (candidate.generator !== 'on_device' || canUseAI())));
       if (!saved.ok) { setNotice(saved.detail ?? '保存できませんでした。この案のまま再試行できます。'); return; }
       if (toWork) {
         const revision = writer.getSnapshot().atelierRevisions.find((entry) => entry.id === `${args.id}:version`);
@@ -124,6 +123,15 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
       } else onDraft(args.target.projectId);
     } finally { saving.current = false; setBusy(false); }
   }
+
+  if (deckOpen && base && candidate) return <StudioIdeaDeck<CraftCandidate> original={base} cards={stack?.cards ?? []} initialId={stack?.activeId}
+    recipeOptions={craftDrawOptions(base)} aim={craftRecipes.find(({ id }) => id === recipe)!.aim} excerpts={parts.map(({ quote }) => quote)}
+    canDraw={canDraw} canUseAI={canUseAI} asAI={(idea) => ({ ...idea, recipe, parts, generator: 'on_device' })}
+    originLabel="元の案" aiScope="今のカードの冒頭と、素材の一節を端末内で使います。" backLabel="案を引く画面から作業台へ戻る"
+    onBack={() => setDeckOpen(false)} onDraw={keepCard} useLabel="この案を作業台へ" onUse={(id) => {
+      setDraws((before) => ({ ...before, [recipe]: { cards: before[recipe]?.cards ?? [], activeId: id } }));
+      setDetail(undefined); setNotice(''); setDeckOpen(false);
+    }} />;
 
   if (slot !== undefined) return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     style={studioStyles.root} contentContainerStyle={studioStyles.content}>
@@ -195,7 +203,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
             return <Pressable key={id} accessibilityRole="button" accessibilityLabel={`${label}。${idea.title}`} accessibilityHint={idea.summary}
               {...buttonSelectionProps(active, busy)} disabled={busy} onPress={() => {
                 if (active) return;
-                cancelGeneration(); setRecipe(id); setShowAI(false); setDetail(undefined); setNotice('');
+                setRecipe(id); setDetail(undefined); setNotice('');
               }} style={({ pressed }) => [styles.recipe, stacked && styles.stackedTile, compact && styles.compactRecipe, active && styles.onRecipe, pressed && studioStyles.quiet]}>
               <StudioCraftMark icon={mark.icon} size={compact ? 29 : 35} fill={active ? '#d5e6d8' : '#f1eee3'} />
               <View style={[styles.tileCopy, stacked && styles.stackedCopy]}>
@@ -206,34 +214,33 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
             </Pressable>;
           })}
         </View>
-        {alternative && <StudioSegments label="案の種類" items={[{ id: 'recipe', label: 'レシピの案' }, { id: 'model', label: 'AIの別案' }]}
-          value={showAI ? 'model' : 'recipe'} onChange={(next) => {
-            if (busy) return;
-            setShowAI(next === 'model'); setDetail(next === 'model' ? 'body' : undefined);
-          }} />}
         <View style={[studioStyles.card, styles.paper, compact && styles.compactPaper]}>
-          {candidate.steps ? <StudioCraftFlow steps={candidate.steps} extra={candidate.extra} stacked={stacked} compact={compact} /> :
+          {stack?.activeId &&
             <View style={studioStyles.row}>
-              <StudioCraftMark icon="sparkles-outline" size={34} />
+              <StudioCraftMark icon={usesAI ? 'sparkles-outline' : 'dice-outline'} size={34} ink="#5e4672" fill="#eee4f1" />
               <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{candidate.title}</Text>
             </View>}
+          {candidate.steps && <StudioCraftFlow steps={candidate.steps} extra={candidate.extra} stacked={stacked} compact={compact} />}
+          {!!candidate.twist && <Text style={styles.twist}>{candidate.twist}</Text>}
           <View style={stacked ? styles.stack : styles.detailActions}>
             <View style={!stacked && studioStyles.grow}>
-              <StudioAction label="案を読む" title={detail === 'body' ? '本文を閉じる' : '案を読む'} icon={detail === 'body' ? 'chevron-up' : 'reader-outline'}
+              <StudioAction label="案を読む" title={detail === 'body' ? shortActions ? '閉じる' : '本文を閉じる' : '案を読む'} icon={detail === 'body' ? 'chevron-up' : 'reader-outline'}
                 expanded={detail === 'body'} onPress={() => setDetail(detail === 'body' ? undefined : 'body')} />
             </View>
             <View style={!stacked && studioStyles.grow}>
-              <StudioAction label={candidate.generator === 'recipe' ? '素材がどう活きたか' : 'AIに渡した一節'}
-                title={detail === 'sources' ? '素材を閉じる' : candidate.generator === 'recipe' ? '使った素材' : 'AIに渡した一節'}
+              <StudioAction label={usesAI ? 'AIに渡した一節' : '素材がどう活きたか'}
+                title={detail === 'sources' ? shortActions ? '閉じる' : '素材を閉じる' : shortActions ? '素材' : usesAI ? 'AIに渡した一節' : '使った素材'}
                 icon={detail === 'sources' ? 'chevron-up' : 'layers-outline'} expanded={detail === 'sources'}
                 onPress={() => setDetail(detail === 'sources' ? undefined : 'sources')} />
             </View>
+            {advanced && <View style={!stacked && studioStyles.grow}>
+              <StudioAction label="別案を引く" title={shortActions ? '別案' : undefined} icon="dice-outline" disabled={busy}
+                onPress={() => setDeckOpen(true)} />
+            </View>}
           </View>
           {detail === 'body' && <Text selectable style={studioStyles.text} testID="studio-craft-body">{candidate.body}</Text>}
           {detail === 'sources' && <StudioCraftEvidence ingredients={parts.map(({ title, quote }, i) => ({ title, quote, use: candidate.uses?.[i] }))} />}
         </View>
-        {aiReady && canUseAI() && advanced && (thinking ? <StudioAction label="AIの案を待つのをやめる" onPress={cancelGeneration} /> :
-          <StudioAction label="端末内AIで別案をつくる" title="端末内AIで別案" icon="sparkles-outline" disabled={busy} onPress={() => void generate()} />)}
       </>}
     </ScrollView>
     {(candidate || notice) && <View style={styles.footer}>
@@ -281,6 +288,7 @@ const styles = StyleSheet.create({
   check: { position: 'absolute', top: 5, right: 5 },
   paper: { backgroundColor: '#fffcf3', paddingVertical: 12, gap: 10 },
   compactPaper: { padding: 10, gap: 7 },
+  twist: { color: '#5e4672', fontSize: 13, lineHeight: 19, fontWeight: '700', textAlign: 'center' },
   detailActions: { flexDirection: 'row', gap: 7 },
   footer: { backgroundColor: '#fdfbf3', borderTopWidth: 1, borderColor: studioColors.rule },
   footerContent: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 6 },

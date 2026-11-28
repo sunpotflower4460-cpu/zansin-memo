@@ -53,8 +53,10 @@ export function StudioCraftSources({ store, ids, label = '作業台で使った�
   const selected = new Set(ids);
   const suggestions = store.atelierSuggestions.filter((entry) => entry.craft && selected.has(entry.id));
   if (!suggestions.length) return null;
+  const hasMaterials = suggestions.some((entry) => entry.evidence.length > 0);
   return <View style={styles.stack} testID="studio-craft-sources">
-    <StudioAction label={label} title="使った素材" icon={open ? 'chevron-up' : 'layers-outline'} expanded={open} onPress={() => setOpen(!open)} />
+    <StudioAction label={hasMaterials ? label : 'もとにしたAIの案'} title={hasMaterials ? '使った素材' : 'もとにしたAIの案'}
+      icon={open ? 'chevron-up' : 'layers-outline'} expanded={open} onPress={() => setOpen(!open)} />
     {open && suggestions.map((entry) => {
       const craft = entry.craft!;
       const ai = craft.generator === 'on_device';
@@ -64,11 +66,11 @@ export function StudioCraftSources({ store, ids, label = '作業台で使った�
       });
       return <View key={entry.id} style={studioStyles.card}>
         <View style={studioStyles.row}>
-          <StudioCraftMark icon={ai ? 'sparkles-outline' : craftRecipeMarks[craft.recipe].icon} size={34} />
+          <StudioCraftMark icon={craft.recipe && !ai ? craftRecipeMarks[craft.recipe].icon : 'sparkles-outline'} size={34} />
           <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{craft.title}</Text>
         </View>
-        {ai && <Text style={studioStyles.muted}>端末内AIに渡した一節</Text>}
-        <StudioCraftEvidence ingredients={ingredients} />
+        {ai && <Text style={studioStyles.muted}>{craft.recipe ? '端末内AIに渡した一節' : '下書きから引いた端末内AIの案'}</Text>}
+        {ingredients.length > 0 && <StudioCraftEvidence ingredients={ingredients} />}
       </View>;
     })}
   </View>;
