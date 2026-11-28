@@ -11,6 +11,7 @@ import { theme } from '../styles/theme';
 import { createId } from '../utils/ids';
 import { toSeedSnippet } from '../utils/seedText';
 import { PlusInput, focusControl } from './PlusUI';
+import { craftMaterialMarks, StudioCraftMark } from './StudioCraftVisuals';
 import { IconButton, StudioAction, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 export const materialLimit = 2;
@@ -94,14 +95,17 @@ export function StudioMaterialReview({ materials, writer, canUse, connection, ac
     onAccessibilityEscape={busy ? undefined : onBack}>
     <StudioTitle title={second ? 'メモを読み比べる' : '選んだ素材'} back={{ label: '素材を閉じる', onPress: onBack, disabled: busy, focusRef: back }} />
     <View style={[styles.cards, width >= 640 && fontScale <= 1.3 && styles.sideBySide]}>
-      {materials.notes.map((note) => {
+      {materials.notes.map((note, i) => {
         const full = expanded.includes(note.id);
         const title = toSeedSnippet(note, 64);
         const preview = previews.get(note.id) ?? note.body;
-        return <View key={note.id} style={styles.material}>
+        const appearance = craftMaterialMarks[i];
+        return <View key={note.id} style={[styles.material, { borderColor: appearance.border }]}>
           <View style={studioStyles.row}>
+            <StudioCraftMark {...appearance} size={34} />
             <Text accessibilityRole="header" style={[styles.materialTitle, studioStyles.grow]}>{title}</Text>
-            <IconButton label={`「${title}」を素材から外す`} icon="close" disabled={busy} onPress={() => materials.toggle(note.id)} />
+            <IconButton label={`「${title}」を素材から外す`} icon="close" color={appearance.ink} background={appearance.fill}
+              disabled={busy} onPress={() => materials.toggle(note.id)} />
           </View>
           <Text selectable style={styles.quote}>{full ? note.body : preview}</Text>
           {preview !== note.body && <StudioAction label={full ? `「${title}」を一節で読む` : `「${title}」の全文を表示`}

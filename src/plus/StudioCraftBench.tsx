@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { GardenV3Writer } from '../data/gardenV3Writer';
 import { adoptCraft, type DraftTarget } from '../domain/plus/atelier';
 import type { AtelierRevision } from '../domain/plus/contracts';
@@ -8,15 +8,13 @@ import { composeCraft, craftExcerpts, craftPart, craftRecipes, craftRoles, defau
 import { requirePlusAccess } from '../domain/plus/entitlements';
 import { indexMap } from '../domain/plus/map';
 import { textDigest } from '../domain/plus/sources';
-import { theme } from '../styles/theme';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { PlusInput, buttonSelectionProps } from './PlusUI';
-import { StudioCraftIngredient } from './StudioCraftSources';
+import { StudioCraftEvidence } from './StudioCraftSources';
+import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow, StudioCraftMark } from './StudioCraftVisuals';
 import { generateLocalCraft, localCraftAvailability } from './studioLanguage';
 import { StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
-
-const emptySlotLabels = ['考えたいこと', '借りたい視点', '任意'] as const;
 
 export type CraftStart = { seedIds: string[]; quotes?: string[]; target?: DraftTarget };
 type Props = {
@@ -25,6 +23,9 @@ type Props = {
 };
 
 export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, canCompose, onBack, onDraft, onWork }: Props) {
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 310 || fontScale > 1.35;
+  const compact = !stacked && width < 360;
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const index = React.useMemo(() => indexMap(store.seeds, store.connections), [store.seeds, store.connections]);
   const [parts, setParts] = React.useState<CraftPart[]>(() => [...new Set(start.seedIds)].slice(0, 3).flatMap((id, i) => {
@@ -42,7 +43,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
   const [aiReady, setAiReady] = React.useState(false);
   const [ai, setAi] = React.useState<{ base: CraftCandidate; result: CraftCandidate }>();
   const [showAI, setShowAI] = React.useState(false);
-  const [showQuotes, setShowQuotes] = React.useState(false);
+  const [detail, setDetail] = React.useState<'body' | 'sources'>();
   const [thinking, setThinking] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [notice, setNotice] = React.useState('');
@@ -67,6 +68,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
   const base = choices.find(({ id }) => id === recipe)?.idea;
   const alternative = ai?.base === base ? ai?.result : undefined;
   const candidate = showAI && alternative ? alternative : base;
+  const canSaveWork = canCompose();
   const source = slot === undefined ? undefined : current[slot];
   const excerpts = React.useMemo(() => {
     if (!source || slot === undefined) return [];
@@ -81,7 +83,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
 
   function cancelGeneration() { run.current++; setThinking(false); }
   function update(next: CraftPart[]) {
-    cancelGeneration(); setAi(undefined); setShowAI(false); setNotice(''); setParts(next); setSlot(undefined); Keyboard.dismiss();
+    cancelGeneration(); setAi(undefined); setShowAI(false); setDetail(undefined); setNotice(''); setParts(next); setSlot(undefined); Keyboard.dismiss();
   }
   function selectSlot(i: number) {
     setSlot(i); setPicking(!current[i]); setQuery(''); setLimit(12); setNotice('');
@@ -94,7 +96,10 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
       const aim = craftRecipes.find((entry) => entry.id === recipe)!.aim;
       const result = await generateLocalCraft(aim, base.parts.map((part) => part.quote));
       if (run.current !== generation || !canUse() || !canUseAI()) return;
-      if (result) { setAi({ base, result: { ...result, recipe: base.recipe, parts: base.parts, generator: 'on_device' } }); setShowAI(true); }
+      if (result) {
+        setAi({ base, result: { ...result, recipe: base.recipe, parts: base.parts, generator: 'on_device' } });
+        setShowAI(true); setDetail('body');
+      }
       else setNotice('AIの案を作れませんでした。レシピの案を使うか、もう一度試せます。');
     } catch {
       if (run.current === generation) setNotice('AIの案を作れませんでした。レシピの案は下に残っています。');
@@ -152,92 +157,133 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
     </>}
   </ScrollView>;
 
-  return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
-    <StudioTitle title="アイデアの作業台" back={{ label: '作業台を閉じる', onPress: onBack, disabled: busy }} />
-    <View style={styles.board}>
-      <View style={styles.slots}>{craftRoles.map((role, i) => {
-        const part = parts[i];
-        const note = current[i];
-        const disabled = busy || i > parts.length;
-        return <Pressable accessibilityRole="button" key={role} disabled={disabled} accessibilityState={{ disabled }}
-          accessibilityLabel={part ? `${role}の素材を編集` : `${role}にメモを置く`}
-          style={({ pressed }) => [styles.slot, part && styles.filled, pressed && studioStyles.quiet]} onPress={() => selectSlot(i)}>
-          <Text style={styles.role}>{role}</Text>
-          {part ? <Text numberOfLines={3} style={styles.slotText}>{note ? toSeedSnippet(note, 40) : '選び直す'}</Text> :
-            <><Ionicons name="add" size={22} color={studioColors.green} /><Text style={styles.slotHint}>{emptySlotLabels[i]}</Text></>}
-        </Pressable>;
-      })}</View>
-      <Text style={styles.boardDetail}>{parts.length > 1 ? '素材をタップして、使う一節を選べます。' : 'メモを2枚置くと、体験・実験・便りの案を試せます。'}</Text>
-    </View>
-    {stale && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>素材に更新があります。「選び直す」から現在のメモを確認してください。</Text>}
-    {!advanced && <Text style={studioStyles.muted}>新しい案の取り込みにはPlusの利用権が必要です。</Text>}
-    {base && candidate && <>
-      <View style={styles.recipeSection}>
-        <Text accessibilityRole="header" style={studioStyles.subtitle}>この素材からできる案</Text>
-        <View testID="studio-craft-choices" style={styles.recipeList}>
+  return <View style={studioStyles.root}>
+    <ScrollView style={studioStyles.root} contentContainerStyle={[studioStyles.content, styles.content, compact && styles.compactContent]}>
+      <StudioTitle title="アイデアの作業台" compact={compact} back={{ label: '作業台を閉じる', onPress: onBack, disabled: busy }} />
+      <View style={[styles.board, compact && styles.compactBoard]}>
+        <View style={stacked ? styles.stack : styles.columns}>{craftRoles.map((role, i) => {
+          const part = parts[i];
+          const note = current[i];
+          const disabled = busy || i > parts.length;
+          const mark = craftMaterialMarks[i];
+          const title = note ? toSeedSnippet(note, 40) : part ? '選び直す' : undefined;
+          return <React.Fragment key={role}>
+            {i > 0 && !stacked && <View style={styles.plus} aria-hidden><Ionicons name="add" size={13} color={studioColors.muted} /></View>}
+            <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
+              accessibilityLabel={part ? `${role}の素材を編集` : `${role}にメモを置く`} accessibilityHint={title}
+              style={({ pressed }) => [styles.slot, stacked && styles.stackedTile, compact && styles.compactSlot, { borderColor: mark.border },
+                part && { backgroundColor: mark.fill, borderStyle: 'solid' }, (disabled || pressed) && studioStyles.quiet]} onPress={() => selectSlot(i)}>
+              <StudioCraftMark {...mark} icon={part ? mark.icon : 'add'} size={compact ? 28 : 34} />
+              <View style={[styles.tileCopy, stacked && styles.stackedCopy]}>
+                <Text style={[styles.smallLabel, { color: mark.ink }]}>{role}</Text>
+                {title && <Text numberOfLines={stacked ? undefined : 2}
+                  style={[styles.tileTitle, compact && styles.compactTitle, stacked && styles.leftAligned]}>{title}</Text>}
+              </View>
+            </Pressable>
+          </React.Fragment>;
+        })}</View>
+        {parts.length < 2 && <Text style={styles.prompt}>メモを2枚置く</Text>}
+      </View>
+      {stale && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>素材に更新があります。メモを選び直してください。</Text>}
+      {!advanced && <Text style={studioStyles.muted}>案の保存にはPlusの利用権が必要です。</Text>}
+      {base && candidate && <>
+        <View style={styles.down} aria-hidden><Ionicons name="arrow-down" size={18} color={studioColors.green} /></View>
+        <View testID="studio-craft-choices" style={stacked ? styles.stack : styles.choices}>
           {choices.map(({ id, label, idea }) => {
             const active = id === recipe;
+            const mark = craftRecipeMarks[id];
             return <Pressable key={id} accessibilityRole="button" accessibilityLabel={`${label}。${idea.title}`} accessibilityHint={idea.summary}
-              {...buttonSelectionProps(active)} disabled={busy} onPress={() => {
+              {...buttonSelectionProps(active, busy)} disabled={busy} onPress={() => {
                 if (active) return;
-                cancelGeneration(); setRecipe(id); setShowAI(false); setNotice('');
-              }} style={({ pressed }) => [styles.recipe, active && styles.onRecipe, pressed && studioStyles.quiet]}>
-              <View style={studioStyles.grow}>
-                <Text style={styles.role}>{label}</Text>
-                <Text style={styles.recipeTitle}>{idea.title}</Text>
-                <Text style={studioStyles.muted}>{idea.summary}</Text>
+                cancelGeneration(); setRecipe(id); setShowAI(false); setDetail(undefined); setNotice('');
+              }} style={({ pressed }) => [styles.recipe, stacked && styles.stackedTile, compact && styles.compactRecipe, active && styles.onRecipe, pressed && studioStyles.quiet]}>
+              <StudioCraftMark icon={mark.icon} size={compact ? 29 : 35} fill={active ? '#d5e6d8' : '#f1eee3'} />
+              <View style={[styles.tileCopy, stacked && styles.stackedCopy]}>
+                <Text style={styles.smallLabel}>{mark.label}</Text>
+                <Text style={[styles.tileTitle, compact && styles.compactTitle, stacked && styles.leftAligned]}>{idea.title}</Text>
               </View>
-              <Ionicons name={active ? 'checkmark-circle' : 'chevron-forward'} size={18} color={active ? studioColors.green : studioColors.muted} />
+              {active && <Ionicons aria-hidden name="checkmark-circle" size={17} color={studioColors.green} style={styles.check} />}
             </Pressable>;
           })}
         </View>
-      </View>
-      {alternative && <StudioSegments label="案の種類" items={[{ id: 'recipe', label: 'レシピの案' }, { id: 'model', label: 'AIの別案' }]}
-        value={showAI ? 'model' : 'recipe'} onChange={(next) => { if (!busy) setShowAI(next === 'model'); }} />}
-      <View style={[studioStyles.card, styles.paper]}>
-        <Text style={styles.resultLabel}>{candidate.generator === 'recipe' ? 'レシピで組んだ案' : '端末内AIの案'} · 未保存</Text>
-        <Text accessibilityRole="header" style={styles.resultTitle}>{candidate.title}</Text>
-        <Text selectable style={studioStyles.text}>{candidate.body}</Text>
-        <StudioAction label={candidate.generator === 'recipe' ? '素材がどう活きたか' : 'AIに渡した一節'}
-          plain icon="book-outline" expanded={showQuotes} onPress={() => setShowQuotes(!showQuotes)} />
-        {showQuotes && parts.map((part, i) => <StudioCraftIngredient key={part.source.ref.seedId} role={craftRoles[i]}
-          title={part.title} quote={part.quote} use={candidate.uses?.[i]} />)}
-      </View>
-      {aiReady && canUseAI() && advanced && <View style={studioStyles.card}>
-        <Text style={studioStyles.muted}>選んだ一節と組み方を使い、この端末で別案を作ります。</Text>
-        <View style={studioStyles.wrap}>
-          {thinking ? <StudioAction label="AIの案を待つのをやめる" onPress={cancelGeneration} /> :
-            <StudioAction label="端末内AIで別案をつくる" icon="sparkles-outline" disabled={busy} onPress={() => void generate()} />}
+        {alternative && <StudioSegments label="案の種類" items={[{ id: 'recipe', label: 'レシピの案' }, { id: 'model', label: 'AIの別案' }]}
+          value={showAI ? 'model' : 'recipe'} onChange={(next) => {
+            if (busy) return;
+            setShowAI(next === 'model'); setDetail(next === 'model' ? 'body' : undefined);
+          }} />}
+        <View style={[studioStyles.card, styles.paper, compact && styles.compactPaper]}>
+          {candidate.steps ? <StudioCraftFlow steps={candidate.steps} extra={candidate.extra} stacked={stacked} compact={compact} /> :
+            <View style={studioStyles.row}>
+              <StudioCraftMark icon="sparkles-outline" size={34} />
+              <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{candidate.title}</Text>
+            </View>}
+          <View style={stacked ? styles.stack : styles.detailActions}>
+            <View style={!stacked && studioStyles.grow}>
+              <StudioAction label="案を読む" title={detail === 'body' ? '本文を閉じる' : '案を読む'} icon={detail === 'body' ? 'chevron-up' : 'reader-outline'}
+                expanded={detail === 'body'} onPress={() => setDetail(detail === 'body' ? undefined : 'body')} />
+            </View>
+            <View style={!stacked && studioStyles.grow}>
+              <StudioAction label={candidate.generator === 'recipe' ? '素材がどう活きたか' : 'AIに渡した一節'}
+                title={detail === 'sources' ? '素材を閉じる' : candidate.generator === 'recipe' ? '使った素材' : 'AIに渡した一節'}
+                icon={detail === 'sources' ? 'chevron-up' : 'layers-outline'} expanded={detail === 'sources'}
+                onPress={() => setDetail(detail === 'sources' ? undefined : 'sources')} />
+            </View>
+          </View>
+          {detail === 'body' && <Text selectable style={studioStyles.text} testID="studio-craft-body">{candidate.body}</Text>}
+          {detail === 'sources' && <StudioCraftEvidence ingredients={parts.map(({ title, quote }, i) => ({ title, quote, use: candidate.uses?.[i] }))} />}
         </View>
-      </View>}
-      <View style={studioStyles.wrap}>
-        {canCompose() && <StudioAction label="この案を作品の紙面へ" title="作品の紙面へ" icon="albums-outline" primary disabled={busy || !advanced} onPress={() => void adopt(true)} />}
-        <StudioAction label={start.target ? 'この案を下書きに加える' : '下書きで書き直す'} title={start.target ? '下書きに加える' : '下書きで続ける'} icon="create-outline"
-          disabled={busy || !advanced} onPress={() => void adopt(false)} />
+        {aiReady && canUseAI() && advanced && (thinking ? <StudioAction label="AIの案を待つのをやめる" onPress={cancelGeneration} /> :
+          <StudioAction label="端末内AIで別案をつくる" title="端末内AIで別案" icon="sparkles-outline" disabled={busy} onPress={() => void generate()} />)}
+      </>}
+    </ScrollView>
+    {(candidate || notice) && <View style={styles.footer}>
+      <View style={styles.footerContent}>
+        {!!notice && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{notice}</Text>}
+        {candidate && <View testID="studio-craft-actions" style={stacked ? styles.stack : styles.detailActions}>
+          {canSaveWork && <View style={!stacked && styles.mainAction}>
+            <StudioAction label="この案を作品の紙面へ" title="作品の紙面へ" icon="albums-outline" primary disabled={busy || !advanced} onPress={() => void adopt(true)} />
+          </View>}
+          <View style={!stacked && studioStyles.grow}>
+            <StudioAction label={start.target ? 'この案を下書きに加える' : '下書きで書き直す'} title={start.target ? '下書きに加える' : '下書きへ'} icon="create-outline"
+              primary={!canSaveWork} disabled={busy || !advanced} onPress={() => void adopt(false)} />
+          </View>
+        </View>}
       </View>
-      {canCompose() && <Text style={studioStyles.muted}>紙面に進むと、アトリエにこの版を保存します。</Text>}
-      {!aiReady && canUseAI() && <Text style={studioStyles.muted}>レシピは通信せずに使えます。対応するiPhoneではApple Intelligenceで別案も作れます。</Text>}
-    </>}
-    {!!notice && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{notice}</Text>}
-  </ScrollView>;
+    </View>}
+  </View>;
 }
 
 const styles = StyleSheet.create({
-  board: { backgroundColor: '#e9ede1', borderColor: '#c8d4c0', borderWidth: 1, borderRadius: 18, padding: 12, gap: 8 },
-  boardDetail: { fontSize: 13, lineHeight: 20, color: studioColors.muted }, slots: { flexDirection: 'row', gap: 6 },
-  slot: { flex: 1, minWidth: 0, minHeight: 99, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: '#8c9b86',
-    backgroundColor: '#f4f5ec', padding: 7, gap: 5, alignItems: 'center', justifyContent: 'center' },
-  filled: { backgroundColor: '#fffdf6', borderStyle: 'solid', borderColor: '#abbda4' },
-  role: { fontSize: 12, lineHeight: 17, fontWeight: '700', color: studioColors.green },
-  slotText: { fontSize: 14, lineHeight: 20, textAlign: 'center', color: studioColors.text }, slotHint: { fontSize: 12, color: studioColors.muted, textAlign: 'center' },
-  recipeSection: { gap: 6 },
-  recipeList: { borderWidth: 1, borderColor: studioColors.rule, borderRadius: 13, overflow: 'hidden', backgroundColor: studioColors.surface },
-  recipe: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 60, paddingHorizontal: 11, paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
-  onRecipe: { backgroundColor: studioColors.soft },
-  recipeTitle: { color: studioColors.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
-  paper: { borderLeftWidth: 4, borderLeftColor: '#ab7d48', padding: 16, backgroundColor: '#fffbf1' },
-  resultLabel: { fontSize: 12, fontWeight: '700', color: '#78552f' },
-  resultTitle: { fontSize: 21, lineHeight: 29, fontFamily: theme.fonts.serif, color: studioColors.text, fontWeight: '600' },
+  content: { gap: 9 },
+  compactContent: { gap: 6 },
+  stack: { gap: 7 },
+  board: { backgroundColor: '#edeee4', borderColor: '#d8ddcf', borderWidth: 1, borderRadius: 16, padding: 9, gap: 6 },
+  compactBoard: { padding: 6 },
+  columns: { flexDirection: 'row', gap: 2 },
+  plus: { justifyContent: 'center' },
+  slot: { flex: 1, minWidth: 0, minHeight: 90, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed',
+    backgroundColor: '#faf8f0', padding: 5, gap: 3, alignItems: 'center', justifyContent: 'center' },
+  compactSlot: { minHeight: 78, padding: 4 },
+  tileCopy: { minWidth: 0, alignItems: 'center', gap: 2 },
+  stackedCopy: { flex: 1, alignItems: 'flex-start' },
+  stackedTile: { flex: 0, minHeight: 54, flexDirection: 'row', justifyContent: 'flex-start', padding: 8, paddingRight: 26, gap: 9 },
+  smallLabel: { fontSize: 12, lineHeight: 17, fontWeight: '700', color: studioColors.green },
+  tileTitle: { fontSize: 14, lineHeight: 19, textAlign: 'center', color: studioColors.text, fontWeight: '600', flexShrink: 1 },
+  compactTitle: { fontSize: 13, lineHeight: 18 },
+  leftAligned: { textAlign: 'left' },
+  prompt: { alignSelf: 'center', fontSize: 13, lineHeight: 18, color: studioColors.muted },
+  down: { alignItems: 'center' },
+  choices: { flexDirection: 'row', gap: 7 },
+  recipe: { flex: 1, minWidth: 0, position: 'relative', borderRadius: 13, borderWidth: 1, borderColor: studioColors.rule,
+    backgroundColor: studioColors.surface, alignItems: 'center', paddingHorizontal: 5, paddingVertical: 8, gap: 4, minHeight: 104 },
+  compactRecipe: { minHeight: 88, paddingVertical: 6, gap: 3 },
+  onRecipe: { backgroundColor: '#e7f0e6', borderColor: '#467560' },
+  check: { position: 'absolute', top: 5, right: 5 },
+  paper: { backgroundColor: '#fffcf3', paddingVertical: 12, gap: 10 },
+  compactPaper: { padding: 10, gap: 7 },
+  detailActions: { flexDirection: 'row', gap: 7 },
+  footer: { backgroundColor: '#fdfbf3', borderTopWidth: 1, borderColor: studioColors.rule },
+  footerContent: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 6 },
+  mainAction: { flex: 1.35, minWidth: 0 },
   chosen: { backgroundColor: studioColors.soft, borderColor: studioColors.green },
 });

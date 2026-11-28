@@ -52,6 +52,8 @@ test('each craft recipe uses its roles, never invents permission to take photos 
     assert.deepEqual(item.parts, parts);
     assert.equal(item.generator, 'recipe');
     assert.equal(item.uses?.length, 3);
+    assert.equal(item.steps.length, 3);
+    assert.equal(item.extra?.[0], 'sound');
   }
   const restricted = makeSeed('restricted', { body: 'ここでは写真を撮れない。' });
   const other = craftPart(restricted, craftExcerpts(restricted.body)[0]);
@@ -71,6 +73,7 @@ test('an entrance and a gesture make a repeatable interaction with a different f
   const play = composeCraft(ingredients, 'experience')!;
   const trial = composeCraft(ingredients, 'experiment')!;
   assert.equal(play.title, 'まねから始まる遊び');
+  assert.deepEqual(play.steps.map(([cue]) => cue), ['play', 'change', 'reply']);
   assert.match(play.body, /変化を次の人がまねする/);
   assert.ok(play.uses?.[1].includes('動き'));
   assert.match(trial.body, /一回目は説明を一文/);
@@ -86,6 +89,9 @@ test('sound and photography have specific roles only when drawn from different n
   assert.equal(composeCraft(photos, 'experience')?.title, '耳でめくる写真帖');
   assert.equal(composeCraft(photos, 'letter')?.title, '音のあとに写真が届く便り');
   assert.equal(composeCraft(photos, 'experiment')?.title, '音を足すと景色はどう変わる？');
+  assert.deepEqual(composeCraft(photos, 'experience')?.steps.map(([cue]) => cue), ['sound', 'imagine', 'photo']);
+  assert.deepEqual(composeCraft(photos, 'experiment')?.steps.map(([cue]) => cue), ['photo', 'sound', 'compare']);
+  assert.deepEqual(composeCraft(photos, 'letter')?.steps.map(([cue]) => cue), ['sound', 'reply', 'photo']);
   assert.match(composeCraft([...photos].reverse(), 'experience')!.uses![0], /写真を選び/);
   const combined = composeCraft([from(one), from(other)], 'experience')!;
   assert.notEqual(combined.title, '耳でめくる写真帖');

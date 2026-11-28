@@ -1,5 +1,6 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SectionCard } from '../components/SectionCard';
 import type { GardenV3Writer, PlusCommand } from '../data/gardenV3Writer';
 import { activeDraft, adoptAtelierRevision, atelierExampleCurrent, changedRange, chooseAtelierBranch, forkAtelier, insertAtelierExample, materialState, movePins,
@@ -12,6 +13,7 @@ import { Actions, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import type { CraftStart } from './StudioCraftBench';
 import { StudioCraftSources } from './StudioCraftSources';
+import { craftMaterialMarks, StudioCraftMark } from './StudioCraftVisuals';
 import { useBufferedText } from './useBufferedText';
 
 const now = () => new Date().toISOString();
@@ -45,12 +47,23 @@ export function AtelierLibrary({ store, notice, hasAccess, backLabel, onBack, on
   const emptyIds = new Set(empty.map(({ project }) => project.id));
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="アトリエ" back={{ label: backLabel, onPress: onBack }} />
-    {hasAccess && <View style={[studioStyles.card, editorStyles.welcome]}>
-      <Text accessibilityRole="header" style={studioStyles.subtitle}>メモからアイデアをつくる</Text>
-      <Text style={studioStyles.text}>「きっかけ」と「手がかり」に一節ずつ置くと、体験・実験・便りの案を読み比べられます。</Text>
-      <StudioAction label="アイデアの作業台を開く" title="メモを組み合わせる" icon="construct-outline" primary onPress={onCraft} />
+    {hasAccess && <>
+      <Pressable accessibilityRole="button" accessibilityLabel="アイデアの作業台を開く" onPress={onCraft}
+        style={({ pressed }) => [studioStyles.card, editorStyles.welcome, pressed && studioStyles.quiet]}>
+        <View aria-hidden style={editorStyles.sequence}>
+          <StudioCraftMark {...craftMaterialMarks[0]} size={46} />
+          <Ionicons name="add" size={16} color={studioColors.green} />
+          <StudioCraftMark {...craftMaterialMarks[1]} size={46} />
+          <Ionicons name="arrow-forward" size={18} color={studioColors.green} />
+          <StudioCraftMark icon="bulb-outline" ink="#fffdf6" fill={studioColors.green} size={46} />
+        </View>
+        <View style={editorStyles.startLabel}>
+          <Text style={studioStyles.subtitle}>メモを組み合わせる</Text>
+          <Ionicons aria-hidden name="chevron-forward" size={19} color={studioColors.green} />
+        </View>
+      </Pressable>
       <StudioAction label="新しいアトリエ" title="白紙から書く" icon="create-outline" onPress={() => empty[0] ? onResume(empty[0].project.id) : onNew()} />
-    </View>}
+    </>}
     {projects.length > empty.length && <Heading>制作中の下書き</Heading>}
     {empty.length > 0 && <StudioAction label={`空の下書き ${empty.length}件`} expanded={showEmpty} icon={showEmpty ? 'chevron-up' : 'chevron-down'}
       onPress={() => setShowEmpty(!showEmpty)} />}
@@ -283,7 +296,9 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
 }
 
 const editorStyles = StyleSheet.create({
-  welcome: { backgroundColor: '#edf1e5', padding: 16 },
+  welcome: { backgroundColor: '#edf1e5', borderColor: '#c8d8c7', padding: 16, gap: 12 },
+  sequence: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  startLabel: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 5 },
   drafting: { gap: 10 },
   paper: { minHeight: 230, fontSize: 17, lineHeight: 27, borderColor: '#dcd6c5', backgroundColor: studioColors.surface },
   material: { gap: 7, paddingBottom: 4 },

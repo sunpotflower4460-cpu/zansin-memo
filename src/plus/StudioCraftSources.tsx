@@ -1,20 +1,48 @@
 import * as React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { readCraftEvidence } from '../domain/plus/atelier';
 import type { GardenStoreV3 } from '../domain/plus/contracts';
-import { craftRecipes, craftRoles } from '../domain/plus/craft';
+import { craftRoles } from '../domain/plus/craft';
+import { buttonSelectionProps } from './PlusUI';
+import { craftMaterialMarks, craftRecipeMarks, StudioCraftMark } from './StudioCraftVisuals';
 import { StudioAction, studioColors, studioStyles } from './StudioUI';
 
-export function StudioCraftIngredient({ role, title, quote, use, changed }: {
-  role: string; title?: string; quote?: string; use?: string; changed?: boolean;
-}) {
-  return <View style={styles.source}>
-    <Text style={styles.sourceName}>{role}{quote ? ` · ${title || '題名のないメモ'}` : ''}</Text>
-    {quote ? <>
-      {!!use && <Text style={studioStyles.text}>{use}</Text>}
-      {changed && <Text style={styles.origin}>当時の一節 · 元のメモに更新あり</Text>}
-      <Text selectable style={styles.quote}>「{quote}」</Text>
-    </> : <Text style={studioStyles.muted}>この一節は現在表示できません。</Text>}
+type Ingredient = { title?: string; quote?: string; use?: string; changed?: boolean };
+
+export function StudioCraftEvidence({ ingredients }: { ingredients: Ingredient[] }) {
+  const [selected, setSelected] = React.useState(0);
+  const { fontScale, width } = useWindowDimensions();
+  const stacked = fontScale > 1.35 || width < 310;
+  const active = selected < ingredients.length ? selected : 0;
+  const ingredient = ingredients[active];
+  const mark = craftMaterialMarks[active] ?? craftMaterialMarks[0];
+  if (!ingredient) return null;
+  return <View style={styles.stack}>
+    <View style={stacked ? styles.stack : styles.tabs}>
+      {ingredients.map(({ title, quote }, i) => {
+        const appearance = craftMaterialMarks[i] ?? craftMaterialMarks[0];
+        const role = craftRoles[i] ?? '素材';
+        const name = quote ? title || '題名のないメモ' : '参照できない素材';
+        return <Pressable key={i} accessibilityRole="button" accessibilityLabel={`${role}。${name}`} {...buttonSelectionProps(i === active)}
+          onPress={() => setSelected(i)} style={({ pressed }) => [styles.tab, stacked && styles.stackedTab,
+            i === active && { borderColor: appearance.ink, backgroundColor: appearance.fill }, pressed && studioStyles.quiet]}>
+          <StudioCraftMark {...appearance} size={29} />
+          <Text numberOfLines={stacked ? undefined : 2} style={styles.tabName}>{name}</Text>
+          {i === active && <Ionicons aria-hidden name="checkmark-circle" size={15} color={appearance.ink} style={styles.check} />}
+        </Pressable>;
+      })}
+    </View>
+    <View style={[styles.source, { borderColor: mark.border }]}>
+      <Text accessibilityRole="header" style={[styles.sourceName, { color: mark.ink }]}>
+        {ingredient.quote ? ingredient.title || '題名のないメモ' : '参照できない素材'}
+      </Text>
+      {ingredient.quote && <>
+        {!!ingredient.use && <Text style={studioStyles.text}>{ingredient.use}</Text>}
+        {ingredient.changed && <Text style={styles.origin}>更新前の一節</Text>}
+        <Text selectable style={styles.quote}>「{ingredient.quote}」</Text>
+      </>}
+    </View>
   </View>;
 }
 
@@ -26,18 +54,21 @@ export function StudioCraftSources({ store, ids, label = '作業台で使った�
   const suggestions = store.atelierSuggestions.filter((entry) => entry.craft && selected.has(entry.id));
   if (!suggestions.length) return null;
   return <View style={styles.stack} testID="studio-craft-sources">
-    <StudioAction label={label} icon="layers-outline" expanded={open} onPress={() => setOpen(!open)} />
+    <StudioAction label={label} title="使った素材" icon={open ? 'chevron-up' : 'layers-outline'} expanded={open} onPress={() => setOpen(!open)} />
     {open && suggestions.map((entry) => {
       const craft = entry.craft!;
+      const ai = craft.generator === 'on_device';
+      const ingredients = entry.evidence.map((item, i) => {
+        const excerpt = readCraftEvidence(store, item);
+        return { title: excerpt?.snapshot.title, quote: excerpt?.quote, changed: excerpt?.state === 'changed', use: craft.uses?.[i] };
+      });
       return <View key={entry.id} style={studioStyles.card}>
-        <Text accessibilityRole="header" style={studioStyles.subtitle}>{craft.title}</Text>
-        <Text style={studioStyles.muted}>{craftRecipes.find(({ id }) => id === craft.recipe)?.label} · {craft.generator === 'on_device' ? '端末内AIの案' : 'レシピで組んだ案'}</Text>
-        {craft.generator === 'on_device' && <Text style={styles.sourceName}>AIに渡した一節</Text>}
-        {entry.evidence.map((item, i) => {
-          const excerpt = readCraftEvidence(store, item);
-          return <StudioCraftIngredient key={i} role={craftRoles[i] ?? '素材'} title={excerpt?.snapshot.title}
-            quote={excerpt?.quote} changed={excerpt?.state === 'changed'} use={craft.uses?.[i]} />;
-        })}
+        <View style={studioStyles.row}>
+          <StudioCraftMark icon={ai ? 'sparkles-outline' : craftRecipeMarks[craft.recipe].icon} size={34} />
+          <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{craft.title}</Text>
+        </View>
+        {ai && <Text style={studioStyles.muted}>端末内AIに渡した一節</Text>}
+        <StudioCraftEvidence ingredients={ingredients} />
       </View>;
     })}
   </View>;
@@ -45,8 +76,14 @@ export function StudioCraftSources({ store, ids, label = '作業台で使った�
 
 const styles = StyleSheet.create({
   stack: { gap: 8 },
+  tabs: { flexDirection: 'row', gap: 6 },
+  tab: { flex: 1, minWidth: 0, minHeight: 65, position: 'relative', alignItems: 'center', justifyContent: 'center', gap: 3,
+    padding: 5, backgroundColor: studioColors.surface, borderRadius: 11, borderWidth: 1, borderColor: studioColors.rule },
+  stackedTab: { flex: 0, minHeight: 44, flexDirection: 'row', justifyContent: 'flex-start', paddingRight: 28, gap: 8 },
+  tabName: { color: studioColors.text, fontSize: 12, lineHeight: 17, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+  check: { position: 'absolute', top: 4, right: 4 },
   source: { borderLeftWidth: 2, borderColor: '#c7d6c5', paddingLeft: 9, paddingVertical: 3, gap: 2 },
-  sourceName: { color: studioColors.green, fontSize: 13, lineHeight: 19, fontWeight: '700' },
+  sourceName: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
   quote: { color: studioColors.muted, fontSize: 13, lineHeight: 20 },
   origin: { color: studioColors.orange, fontSize: 12, lineHeight: 18 },
 });
