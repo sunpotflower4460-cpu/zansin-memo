@@ -4,10 +4,10 @@ import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimen
 import type { GardenV3Writer } from '../data/gardenV3Writer';
 import { adoptCraft, type DraftTarget } from '../domain/plus/atelier';
 import type { AtelierRevision } from '../domain/plus/contracts';
-import { composeCraft, craftDrawOptions, craftExcerpts, craftPart, craftRecipes, craftRoles, defaultCraftExcerpt, type CraftCandidate, type CraftPart, type CraftRecipe } from '../domain/plus/craft';
+import { composeCraft, craftDrawOptions, craftExcerpts, craftPart, craftRecipes, craftRoles, defaultCraftExcerpt, type CraftCandidate, type CraftExcerpt, type CraftPart, type CraftRecipe } from '../domain/plus/craft';
 import { requirePlusAccess } from '../domain/plus/entitlements';
 import { indexMap } from '../domain/plus/map';
-import { readSource, textDigest } from '../domain/plus/sources';
+import { readSource, textDigest, validTextRange } from '../domain/plus/sources';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { PlusInput, buttonSelectionProps } from './PlusUI';
@@ -16,7 +16,7 @@ import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow, StudioCraftMark 
 import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
 import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
-export type CraftStart = { seedIds: string[]; quotes?: string[]; target?: DraftTarget };
+export type CraftStart = { seedIds: string[]; excerpts?: CraftExcerpt[]; target?: DraftTarget };
 type Props = {
   start: CraftStart; writer: GardenV3Writer; advanced: boolean; canUse: () => boolean; canUseAI: () => boolean; canCompose: () => boolean;
   onBack: () => void; onDraft: (id: string) => void; onWork: (id: string, revision: AtelierRevision) => void;
@@ -32,10 +32,10 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
   const index = React.useMemo(() => indexMap(store.seeds, store.connections), [store.seeds, store.connections]);
   const [parts, setParts] = React.useState<CraftPart[]>(() => [...new Set(start.seedIds)].slice(0, 3).flatMap((id, i) => {
     const seed = index.byId.get(id);
-    const quote = start.quotes?.[i];
-    const offset = seed && quote ? seed.body.indexOf(quote) : -1;
-    const excerpt = quote && offset >= 0 ? { quote, start: offset, end: offset + quote.length } : seed && defaultCraftExcerpt(seed);
-    return seed && excerpt ? [craftPart(seed, excerpt)] : [];
+    if (!seed) return [];
+    const excerpt = start.excerpts?.[i] ?? defaultCraftExcerpt(seed);
+    return excerpt && validTextRange(seed.body, excerpt.start, excerpt.end) && seed.body.slice(excerpt.start, excerpt.end) === excerpt.quote
+      ? [craftPart(seed, { start: excerpt.start, end: excerpt.end, quote: excerpt.quote })] : [];
   }));
   const [recipe, setRecipe] = React.useState<CraftRecipe>('experience');
   const [slot, setSlot] = React.useState<number>();
@@ -46,7 +46,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
   const [deckOpen, setDeckOpen] = React.useState(false);
   const [detail, setDetail] = React.useState<'body' | 'sources'>();
   const [busy, setBusy] = React.useState(false);
-  const [notice, setNotice] = React.useState('');
+  const [notice, setNotice] = React.useState(start.excerpts && parts.length < start.excerpts.length ? '一節に更新があります。素材を選び直してください。' : '');
   const saving = React.useRef(false);
   const attempt = React.useRef<{ candidate: CraftCandidate; toWork: boolean; args: Parameters<typeof adoptCraft>[0] }>(undefined);
 

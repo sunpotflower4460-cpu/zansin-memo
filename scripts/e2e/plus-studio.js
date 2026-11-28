@@ -187,23 +187,55 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     await button('候補の設定を閉じる').click();
     if (!await heading('五分だけ書く').isVisible()) {
       await button('候補を一覧で見る').click();
-      await button('五分だけ書くの候補を確認').click();
+      await button('五分だけ書くの候補を確認').getByText('一言だけ書く', { exact: true }).waitFor();
+      await shot('insight-list');
+      await button('五分だけ書くの候補を確認').press('Enter');
     }
     await heading('五分だけ書く').waitFor();
-    await page.getByText('「就寝前に今日の出来事を一言だけ書いてみた。」', { exact: true }).waitFor();
+    const candidate = page.getByTestId('studio-insight-card');
+    const pair = candidate.getByTestId('studio-insight-pair');
+    assert.ok((await pair.getByTestId('studio-insight-term').allTextContents()).includes('一言'));
+    assert.equal(await pair.getByTestId('studio-insight-excerpt').nth(1).textContent(), '「就寝前に今日の出来事を一言だけ書いてみた。」');
     await shot('04-insights');
+    await page.setViewportSize({ width: 320, height: 568 });
+    const [left, right] = await Promise.all((await pair.getByTestId('studio-insight-note').all()).map((item) => item.boundingBox()));
+    assert.ok(left && right && Math.abs(left.y - right.y) < 1 && left.x + left.width <= right.x && right.x + right.width <= 320);
+    for (const name of ['起点の原文を開く', '原文を開く', 'つながりを保存', 'この2枚でアイデアをつくる']) {
+      const control = await candidate.getByRole('button', { name, exact: true }).boundingBox();
+      assert.ok(control && control.height >= 44 && control.x >= 0 && control.x + control.width <= 320);
+    }
+    await candidate.getByRole('button', { name: '起点の原文を開く' }).press('Enter');
+    await heading('元のメモ').waitFor();
+    await heading('散歩の記録').waitFor();
+    await button('候補に戻る').click();
+    await heading('五分だけ書く').waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '起点の原文を開く');
+    await candidate.getByRole('button', { name: '原文を開く', exact: true }).click();
+    await heading('元のメモ').waitFor();
+    await heading('五分だけ書く').waitFor();
+    await button('候補に戻る').click();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '原文を開く');
+    await page.setViewportSize({ width: 375, height: 667 });
     await button('候補を地図で見る').click();
     await canvas.getByRole('button', { name: '五分だけ書く、未保存の候補', exact: true }).waitFor();
     assert.ok(await canvas.locator('path[stroke-dasharray]').count() > 0);
     await shot('05-suggested-map');
     await canvas.getByRole('button', { name: '五分だけ書く、未保存の候補', exact: true }).click();
     await heading('候補を確認').waitFor();
+    await page.setViewportSize({ width: 320, height: 568 });
+    await shot('insight-narrow');
+    await page.setViewportSize({ width: 375, height: 667 });
     await shot('09-candidate-review');
+    const ownReason = '短く書く工夫を帰り道の記録にも使う';
+    await button('理由を添える').click();
+    await page.getByLabel('つなぐ理由').fill(ownReason);
+    await shot('insight-own-reason');
     await button('つながりを保存').click();
     await heading('つながりを保存しました').waitFor();
     await canvas.getByRole('button', { name: '五分だけ書く', exact: true }).waitFor();
     assert.equal(await canvas.getByRole('button', { name: '五分だけ書く、未保存の候補', exact: true }).count(), 0);
     assert.equal((await store()).connections.length, example.connections.length + 1);
+    assert.equal((await store()).connections.find(({ aSeedId, bSeedId }) => aSeedId === 'example-0' && bSeedId === 'example-9')?.note, ownReason);
     assert.equal((await store()).studioPreferences.layout, 'constellation');
     assert.deepEqual((await store()).seeds, example.seeds);
     await button('元の画面に戻る').click();
@@ -272,7 +304,7 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     assert.equal((await store()).reflections[0].body, reflection);
     assert.deepEqual(errors, []);
     await checkDenseSmallMap(browser);
-    console.log('PASS route reasons and browsing, camera and selection history, search and original, small screens, palettes, candidate and record routes, plan persistence');
+    console.log('PASS map and record routes, paired evidence with focus restoration and a saved personal reason, compact layouts and plan persistence');
   } finally {
     await browser.close();
   }

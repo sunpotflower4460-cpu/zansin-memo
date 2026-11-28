@@ -208,7 +208,7 @@ function PreviewGarden({ writer, onClose }: { writer: GardenV3Writer; onClose?: 
         <View style={[plusStyles.full, manualMap && { display: 'none' }]}>
           <PlusStudio writer={writer} canArrange={canArrange} canSuggest={canRequest} onRead={openReading}
             onWrite={(centerId) => setCapture({ centerId })} onAtelier={enabled.atelier ? () => setAtelierList(true) : undefined}
-            onAtelierFromMemo={enabled.atelier && rights.atelierAdvanced ? (id, seedIds = [id], quotes) => setCraft({ seedIds, quotes }) : undefined} materials={materials}
+            onAtelierFromMemo={enabled.atelier && rights.atelierAdvanced ? (id, seedIds = [id], excerpts) => setCraft({ seedIds, excerpts }) : undefined} materials={materials}
             onCollection={enabled.collection ? (from) => setCollection({ backLabel: from === 'records' ? '記録に戻る' : 'その他に戻る' }) : undefined}
             onData={() => setData(true)} onPurchase={enabled.commerce ? () => setPurchase(true) : undefined} onManualMap={() => setManualMap('more')}
             onMapImmersiveChange={setMapImmersive} />

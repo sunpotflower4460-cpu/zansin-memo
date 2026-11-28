@@ -4,6 +4,7 @@ import { normalizeSearchText, toSeedSnippet } from '../../utils/seedText';
 import { connectSeeds } from '../gardenCommands';
 import type { Seed } from '../types';
 import type { GardenStoreV3 } from './contracts';
+import { defaultCraftExcerpt, type CraftExcerpt } from './craft';
 import type { MapIndex } from './map';
 
 const themes: ReadonlyArray<readonly [string, RegExp]> = [
@@ -22,12 +23,14 @@ const themes: ReadonlyArray<readonly [string, RegExp]> = [
   ['誰かと分け合うこと', /便り|おすそ分け|手紙|贈[るり]|届け|ひとに見せ|共有|letter|gift|share/iu],
   ['試して確かめること', /試作|実験|検証|試[すし]|確かめ|プロトタイプ|experiment|prototype|try/iu],
 ];
-const intention = /続かない|[どド]うすれば|どうやって|したい|できるかな|困[るっ]|難し|悩[むん]|難点|課題|？|\?|wish|struggl|how to|hard to/iu;
+const intention = /続かない|[どド]うすれば|どうやって|したい|[てで]みたい|できるかな|困[るっ]|難し|悩[むん]|難点|課題|？|\?|wish|struggl|how to|hard to/iu;
 const example = /[てで]み[たる]|気づい|続けてい|している|できた|よかった|しやす|毎[週朝日]|ずつ|たら|tried|found|worked|every/iu;
+const photoPractice = /撮り続けて(?:いる|きた)|撮り続けた|撮っている|撮ってみた|写真を選ん(?:だ|でいる)/u;
 const linkWords = new Set(['こと', 'もの', 'メモ', '感じ', '今日', '自分', 'テスト', 'the', 'and', 'with', 'this', 'that']);
 
 const segmenter = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
   ? new Intl.Segmenter('ja', { granularity: 'word' }) : undefined;
+const graphemes = segmenter ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : undefined;
 
 function words(text: string): Set<string> {
   const tokens = segmenter ? [...segmenter.segment(text)].filter((part) => part.isWordLike).map((part) => part.segment)
@@ -56,9 +59,12 @@ function features(seed: Seed) {
   };
 }
 
+type Range = { start: number; end: number };
+type Cue = string | RegExp;
+export type InsightExcerpt = CraftExcerpt & { mark?: Range; clippedStart?: boolean; clippedEnd?: boolean };
 export type Suggestion = {
   from: Seed; to: Seed; kind: '目的と手がかり' | '共通のテーマ' | '意味が近い記録' | '共通のつなぎ役';
-  reason: string; evidence: [string, string]; bridge?: Seed;
+  clue: string; reason: string; evidence: [InsightExcerpt, InsightExcerpt]; goal?: 0 | 1; bridge?: Seed;
 };
 
 export function shortlistInsights(index: MapIndex, store: Pick<GardenStoreV3, 'permissions' | 'connections' | 'proposalSuppressions'>, centerId: string) {
@@ -107,22 +113,109 @@ export function shortlistInsights(index: MapIndex, store: Pick<GardenStoreV3, 'p
 
 type Shortlist = NonNullable<ReturnType<typeof shortlistInsights>>;
 
-function quote(seed: Seed, token?: string, topic?: string): string {
-  const sentences = seed.body.match(/[^。！？\n]+[。！？]?/gu) ?? [seed.body];
-  const pattern = topic ? themes.find(([label]) => label === topic)?.[1] : undefined;
-  const excerpt = (token && sentences.find((sentence) => normalizeSearchText(sentence).includes(token)) ||
-    pattern && sentences.find((sentence) => pattern.test(sentence)) || sentences.find((sentence) => sentence.trim().length >= 12) || sentences[0]).trim();
-  return Array.from(excerpt).slice(0, 93).join('');
+function findMark(text: string, normalized: string, cue: Cue): Range | undefined {
+  const hit = typeof cue === 'string' ? cue : cue.exec(normalized)?.[0];
+  const start = hit ? normalized.indexOf(hit) : -1;
+  if (start < 0 || !hit) return;
+  const end = start + hit.length;
+  if (text.length === normalized.length && normalizeSearchText(text.slice(start, end)) === hit) return { start, end };
+
+  // NFKC can expand a ligature or merge a half-width kana with its dakuten. Translate back to raw offsets.
+  const pieces = graphemes ? [...graphemes.segment(text)].map(({ segment, index }) => ({ segment, index })) :
+    [...text.matchAll(/\P{M}[\p{M}\uFF9E\uFF9F]*|\p{M}+/gu)].map((match) => ({ segment: match[0], index: match.index }));
+  let offset = 0;
+  let rawStart: number | undefined;
+  for (const { segment, index } of pieces) {
+    offset += normalizeSearchText(segment).length;
+    if (offset > start && rawStart === undefined) rawStart = index;
+    if (rawStart !== undefined && offset >= end) {
+      const rawEnd = index + segment.length;
+      return normalizeSearchText(text.slice(rawStart, rawEnd)).includes(hit) ? { start: rawStart, end: rawEnd } : undefined;
+    }
+  }
 }
 
-function purposeReason(goal: ReturnType<typeof features>, clue: ReturnType<typeof features>, shared: string) {
-  if (goal.topics.includes('思い出を残すこと') && clue.topics.includes('写真や映像') && /撮り続け|撮っている|撮ってみた|写真を選ん/u.test(clue.seed.body)) {
-    return '記録を続けたい日に、すでに撮っている写真を一枚選ぶ。そこから一言書き始める方法を試せそうです。';
+function excerptFor(seed: Seed, cues: readonly Cue[] = [], applies?: (sentence: string) => boolean): InsightExcerpt {
+  let best: { sentence: string; start: number; mark: Range; score: number } | undefined;
+  if (cues.length) for (const match of seed.body.matchAll(/[^。！？!?\r\n]+[。！？!?]*/gu)) {
+    const sentence = match[0].trim();
+    const normalized = normalizeSearchText(sentence);
+    if (applies && !applies(normalized)) continue;
+    for (const [score, cue] of cues.entries()) {
+      const mark = findMark(sentence, normalized, cue);
+      if (mark && (!best || score < best.score)) best = { sentence, start: match.index + match[0].indexOf(sentence), mark, score };
+      if (mark) break;
+    }
+    if (best?.score === 0) break;
   }
-  if (goal.topics.includes('思い出を残すこと') && /一言|一行/u.test(clue.seed.body)) {
-    return '残したいことを一言だけ書く方法が見つかりました。書く量を減らすと続けやすいか、この2枚から試せます。';
+  const fallback = best ? undefined : defaultCraftExcerpt(seed);
+  const sentence = best?.sentence ?? fallback?.quote ?? '';
+  const origin = best?.start ?? fallback?.start ?? 0;
+  const chars = Array.from(sentence);
+  const mark = best?.mark;
+  const markedLength = mark ? Array.from(sentence.slice(mark.start, mark.end)).length : 0;
+  const maxLength = 60;
+  const prefix = mark ? Array.from(sentence.slice(0, mark.start)).length : 0;
+  const offset = chars.length > maxLength ? Math.max(0, prefix - Math.min(20, Math.max(0, maxLength - markedLength))) : 0;
+  const rawOffset = chars.slice(0, offset).join('').length;
+  const quote = chars.slice(offset, offset + maxLength).join('');
+  return { start: origin + rawOffset, end: origin + rawOffset + quote.length, quote,
+    mark: mark && mark.start >= rawOffset && mark.end <= rawOffset + quote.length ? { start: mark.start - rawOffset, end: mark.end - rawOffset } : undefined,
+    clippedStart: offset > 0, clippedEnd: offset + maxLength < chars.length };
+}
+
+const topicCue = (label: string) => themes.find(([topic]) => topic === label)?.[1];
+
+function practicalClue(goal: ReturnType<typeof features>, exampleNote: ReturnType<typeof features>, shared?: string) {
+  const recordCue = topicCue('思い出を残すこと')!;
+  const wantsRecord = goal.topics.includes('思い出を残すこと');
+  const practice = wantsRecord && exampleNote.topics.includes('写真や映像') && photoPractice.test(exampleNote.seed.body)
+    ? { label: '写真を一枚選んで書く', reason: 'すでに撮っている写真を一枚選ぶと、記録を一言書き始めるきっかけにできそうです。',
+      cue: /写真|カメラ|撮影/u, role: photoPractice }
+    : wantsRecord && /(?:一言|一行)[^。！？\n]{0,18}書|書[^。！？\n]{0,18}(?:一言|一行)/u.test(exampleNote.seed.body)
+      ? { label: '一言だけ書く', reason: '書く量を一言にすると、日記や記録が続けやすくなるか試せそうです。', cue: /一言|一行/u, role: /書/u }
+      : undefined;
+  const cue = shared && topicCue(shared);
+  if (!practice && !cue) return;
+  const goalExcerpt = excerptFor(goal.seed, practice ? [/手軽|一言|一行/u, recordCue] : [cue!],
+    (sentence) => intention.test(sentence) && (!practice || recordCue.test(sentence)));
+  const exampleExcerpt = excerptFor(exampleNote.seed, [practice?.cue ?? cue!], (sentence) => (practice?.role ?? example).test(sentence));
+  if (!goalExcerpt.mark || !exampleExcerpt.mark) return;
+  return { clue: practice?.label ?? shared!, reason: practice?.reason ?? '同じ話題について、試したことを手がかりにできそうです。',
+    goal: goalExcerpt, example: exampleExcerpt };
+}
+
+function describeMatch(from: ReturnType<typeof features>, to: ReturnType<typeof features>, common: string[], topics: string[], bridge?: Seed): Suggestion | undefined {
+  const notes = { from: from.seed, to: to.seed };
+  const inBothBodies = (cue: Cue) => [from.seed, to.seed].every(({ body }) => {
+    const text = normalizeSearchText(body);
+    return typeof cue === 'string' ? text.includes(cue) : cue.test(text);
+  });
+  const sharedTopic = topics.find((topic) => topic !== '短い時間で続けること' && inBothBodies(topicCue(topic)!));
+  for (const side of [0, 1] as const) {
+    const [goal, method] = side === 0 ? [from, to] : [to, from];
+    if (!goal.intent || !(method.example || photoPractice.test(method.seed.body))) continue;
+    const practical = practicalClue(goal, method, sharedTopic);
+    if (practical) return { ...notes, kind: '目的と手がかり', goal: side, clue: practical.clue, reason: practical.reason,
+      evidence: side === 0 ? [practical.goal, practical.example] : [practical.example, practical.goal] };
   }
-  return `「${toSeedSnippet(goal.seed, 22)}」で気になっていることに、「${toSeedSnippet(clue.seed, 22)}」のやり方を借りられそうです。接点は「${shared}」です。`;
+  const bodyWord = common.find(inBothBodies);
+  const topic = sharedTopic ?? topics.find((label) => inBothBodies(topicCue(label)!));
+  const word = bodyWord ?? (!topic ? common[0] : undefined);
+  if (word || topic || topics.length) {
+    const label = topic ?? topics[0];
+    const cue = word ?? topicCue(label)!;
+    return { ...notes, kind: '共通のテーマ', clue: word ? `「${word}」` : label,
+      reason: word ? bodyWord ? '両方の本文に出てくる言葉です。' : '題名や本文に共通する言葉です。' :
+        topic ? '両方の本文に、この話題に関わる言葉があります。' : '題名や本文に共通する話題です。',
+      evidence: [excerptFor(from.seed, [cue]), excerptFor(to.seed, [cue])] };
+  }
+  if (bridge) {
+    const clue = toSeedSnippet(bridge, 45);
+    return { ...notes, kind: '共通のつなぎ役', clue, bridge, reason: `どちらも「${clue}」につながっています。`,
+      evidence: [excerptFor(from.seed), excerptFor(to.seed)] };
+  }
+  return undefined;
 }
 
 export function rankInsights({ from, ranked }: Shortlist, similarities: readonly number[] = []): Suggestion[] {
@@ -132,48 +225,50 @@ export function rankInsights({ from, ranked }: Shortlist, similarities: readonly
     const similarity = Number.isFinite(similarities[index]) ? similarities[index] : -1;
     const semantic = similarity >= semanticCutoff;
     const relevant = candidate.score >= 1.05 || semantic;
-    return { ...candidate, similarity, relevant, score: candidate.score + Math.max(0, similarity - 0.56) * 8 };
+    return { ...candidate, similarity, semantic, relevant, score: candidate.score + Math.max(0, similarity - 0.56) * 8 };
   }).filter(({ relevant }) => relevant).sort((a, b) => b.score - a.score || b.similarity - a.similarity);
 
   const results: Suggestion[] = [];
   const usedBridges = new Set<string>();
-  for (const { to, common, topics, direction, bridge } of rankedMatches) {
-    const label = topics.slice(0, 2).join('・') || common.slice(0, 2).join('・');
-    if (!label && bridge) {
-      if (usedBridges.has(bridge.id)) continue;
-      usedBridges.add(bridge.id);
+  for (const { to, common, topics, bridge, semantic } of rankedMatches) {
+    const proposal = describeMatch(from, to, common, topics, bridge);
+    if (proposal?.bridge) {
+      if (usedBridges.has(proposal.bridge.id)) continue;
+      usedBridges.add(proposal.bridge.id);
     }
-    const kind = !label && bridge ? '共通のつなぎ役' : direction && label ? '目的と手がかり' : label ? '共通のテーマ' : '意味が近い記録';
-    let reason: string;
-    if (kind === '共通のつなぎ役' && bridge) {
-      reason = `どちらも「${toSeedSnippet(bridge, 35)}」につないだメモです。二つの間にも手がかりがあるか、読み比べてみましょう。`;
-    } else if (kind === '目的と手がかり') {
-      reason = from.intent && to.example ? purposeReason(from, to, topics[0] ?? common[0]) : purposeReason(to, from, topics[0] ?? common[0]);
-    } else if (kind === '共通のテーマ') {
-      reason = common.length ? `どちらのメモにも、題名や本文に「${common[0]}」という言葉があります。二つの場面を読み比べられます。`
-        : `どちらの文章にも「${topics[0]}」に関わる表現があります。`;
-    } else {
-      reason = '端末の言語モデルが文章の意味の近さを見つけました。引用を見比べて、残したい関係か確かめられます。';
-    }
-    results.push({ from: from.seed, to: to.seed, kind, reason, bridge: kind === '共通のつなぎ役' ? bridge : undefined,
-      evidence: [quote(from.seed, common[0], topics[0]), quote(to.seed, common[0], topics[0])] });
+    if (proposal) results.push(proposal);
+    else if (semantic) results.push({ from: from.seed, to: to.seed, kind: '意味が近い記録', clue: '文章の意味が近い',
+      reason: '端末内の言語モデルでメモの文章を照合しました。カードには、それぞれの原文の一節を表示しています。',
+      evidence: [excerptFor(from.seed), excerptFor(to.seed)] });
     if (results.length === 5) break;
   }
   return results;
 }
 
-export function settleInsight(suggestion: Suggestion, action: 'connect' | 'dismiss', id: string, at: string): PlusCommand {
+export function insightMaterials(suggestion: Suggestion) {
+  const entries = [
+    { seed: suggestion.from, excerpt: suggestion.evidence[0], origin: true },
+    { seed: suggestion.to, excerpt: suggestion.evidence[1], origin: false },
+  ];
+  return suggestion.goal === 1 ? entries.reverse() : entries;
+}
+
+export function isInsightCurrent(suggestion: Suggestion, store: Pick<GardenStoreV3, 'seeds' | 'connections' | 'permissions'>) {
+  const { from, to, bridge } = suggestion;
+  const sources = bridge ? [from, to, bridge] : [from, to];
+  return sources.every((before) => store.seeds.some((seed) => seed.id === before.id && !seed.deletedAt &&
+    seed.updatedAt === before.updatedAt && seed.body === before.body && seed.title === before.title)) &&
+    (!bridge || [from, to].every(({ id }) => store.connections.some((edge) => edge.id === connectionId(id, bridge.id)))) &&
+    !store.permissions.some(({ seedId, discovery }) => discovery === 'exclude' && sources.some((seed) => seed.id === seedId));
+}
+
+export function settleInsight(suggestion: Suggestion, action: 'connect' | 'dismiss', id: string, at: string, note?: string): PlusCommand {
   const { from, to } = suggestion;
   const pair = normalizePair(from.id, to.id);
   const edgeId = connectionId(...pair);
-  const connect = withCoreCommand(connectSeeds({ commandId: id, a: from.id, b: to.id, now: at }));
+  const connect = withCoreCommand(connectSeeds({ commandId: id, a: from.id, b: to.id, now: at, note }));
   return { id, apply: (store) => {
-    const sources = suggestion.bridge ? [from, to, suggestion.bridge] : [from, to];
-    const current = sources.every((before) => store.seeds.some((seed) => seed.id === before.id && !seed.deletedAt &&
-      seed.updatedAt === before.updatedAt && seed.body === before.body && seed.title === before.title));
-    const bridge = suggestion.bridge;
-    const pathChanged = bridge && pair.some((id) => !store.connections.some((edge) => edge.id === connectionId(id, bridge.id)));
-    if (!current || pathChanged || store.permissions.some(({ seedId, discovery }) => discovery === 'exclude' && sources.some((seed) => seed.id === seedId))) {
+    if (!isInsightCurrent(suggestion, store)) {
       return { rejected: 'メモが変わりました。候補を探し直してください。' };
     }
     if (store.connections.some((edge) => edge.id === edgeId) || store.proposalSuppressions.some((entry) => connectionId(...entry.pair) === edgeId)) return store;
