@@ -1,27 +1,36 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SectionCard } from '../components/SectionCard';
 import type { GardenV3Writer, PlusCommand } from '../data/gardenV3Writer';
-import { activeDraft, adoptAtelierRevision, atelierExampleCurrent, changedRange, chooseAtelierBranch, forkAtelier, insertAtelierExample, materialState, movePins,
-  reviseMaterial, saveAtelierExample, saveAtelierRevision, saveAtelierText, trackPin } from '../domain/plus/atelier';
+import { activeDraft, adoptAtelierRevision, appendAtelierIdea, atelierExampleCurrent, changedRange, chooseAtelierBranch, forkAtelier, insertAtelierExample, materialState, movePins,
+  reviseMaterial, saveAtelierExample, saveAtelierRevision, saveAtelierText, trackPin, type DraftTarget } from '../domain/plus/atelier';
 import type { AtelierDraft, AtelierProject, AtelierRevision, GardenStoreV3, MapReturnContext } from '../domain/plus/contracts';
+import type { CraftIdea } from '../domain/plus/craft';
 import { requirePlusAccess } from '../domain/plus/entitlements';
+import { ideaExcerpt } from '../domain/plus/ideaDraw';
+import { textDigest } from '../domain/plus/sources';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { Actions, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
+import type { CraftStart } from './StudioCraftBench';
+import { StudioCraftSources } from './StudioCraftSources';
+import { craftMaterialMarks, StudioCraftMark } from './StudioCraftVisuals';
+import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
 import { useBufferedText } from './useBufferedText';
 
 const now = () => new Date().toISOString();
 const panels = [{ id: 'draft', label: '書く' }, { id: 'materials', label: '材料' }, { id: 'versions', label: '残した版' }] as const;
 
 type Props = {
-  writer: GardenV3Writer; projectId: string; onBack: () => void; advanced: boolean; canUseAdvanced: () => boolean;
+  writer: GardenV3Writer; projectId: string; onBack: () => void; advanced: boolean; canUseAdvanced: () => boolean; canUseAI: () => boolean;
   onCreateWork?: (revision: AtelierRevision) => void;
   onOriginMap?: (context: MapReturnContext) => void;
-  comparison?: boolean;
+  comparison?: boolean; onCraft?: (start: CraftStart) => void;
 };
 type BuildDraftCommand = (target: { projectId: string; branchId: string; expected: number }) => PlusCommand;
+type DraftDeck = { target: DraftTarget; baseTextDigest: string; original: CraftIdea; cards: DrawnCard<CraftIdea>[] };
 
 export function PlusAtelierScreen(props: Props) {
   const store = React.useSyncExternalStore(props.writer.subscribe, props.writer.getSnapshot);
@@ -32,24 +41,44 @@ export function PlusAtelierScreen(props: Props) {
   return <AtelierEditor key={JSON.stringify([project.id, draft.branchId])} {...props} project={project} draft={draft} store={store} />;
 }
 
-export function AtelierLibrary({ store, notice, hasAccess, backLabel, onBack, onNew, onResume }: {
-  store: GardenStoreV3; notice?: string; hasAccess: boolean; backLabel: string; onBack: () => void; onNew: () => void; onResume: (id: string) => void;
+export function AtelierLibrary({ store, notice, hasAccess, backLabel, onBack, onNew, onResume, onCraft }: {
+  store: GardenStoreV3; notice?: string; hasAccess: boolean; backLabel: string; onBack: () => void; onNew: () => void; onCraft: () => void; onResume: (id: string) => void;
 }) {
+  const [showEmpty, setShowEmpty] = React.useState(false);
   const projects = store.atelierProjects.map((project, i) => ({ project, draft: activeDraft(store, project), i }))
     .sort((a, b) => (b.draft?.updatedAt ?? b.project.updatedAt).localeCompare(a.draft?.updatedAt ?? a.project.updatedAt));
+  const empty = projects.filter(({ project, draft }) => !project.title && project.branches.length === 1 && !project.centerSeedId &&
+    !project.originNavigation && draft?.editRevision === 0 && !draft.text && !draft.materials.length && !draft.baseRevisionId);
+  const emptyIds = new Set(empty.map(({ project }) => project.id));
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="アトリエ" back={{ label: backLabel, onPress: onBack }} />
-    {!projects.length && <View style={[studioStyles.card, editorStyles.welcome]}>
-      <Text style={studioStyles.subtitle}>下書きを育てる</Text>
-      <Text style={studioStyles.muted}>気になるメモを手元に置いて、思いついたことから書けます。</Text>
-      {hasAccess && <StudioAction label="新しいアトリエ" title="下書きをはじめる" icon="add" primary onPress={onNew} />}
-    </View>}
-    {!!projects.length && hasAccess && <StudioAction label="新しいアトリエ" title="新しい下書き" icon="add" primary onPress={onNew} />}
-    {projects.map(({ project, draft, i }) => {
+    {hasAccess && <>
+      <Pressable accessibilityRole="button" accessibilityLabel="アイデアの作業台を開く" onPress={onCraft}
+        style={({ pressed }) => [studioStyles.card, editorStyles.welcome, pressed && studioStyles.quiet]}>
+        <View aria-hidden style={editorStyles.sequence}>
+          <StudioCraftMark {...craftMaterialMarks[0]} size={46} />
+          <Ionicons name="add" size={16} color={studioColors.green} />
+          <StudioCraftMark {...craftMaterialMarks[1]} size={46} />
+          <Ionicons name="arrow-forward" size={18} color={studioColors.green} />
+          <StudioCraftMark icon="bulb-outline" ink="#fffdf6" fill={studioColors.green} size={46} />
+        </View>
+        <View style={editorStyles.startLabel}>
+          <Text style={studioStyles.subtitle}>メモを組み合わせる</Text>
+          <Ionicons aria-hidden name="chevron-forward" size={19} color={studioColors.green} />
+        </View>
+      </Pressable>
+      <StudioAction label="新しいアトリエ" title="白紙から書く" icon="create-outline" onPress={() => empty[0] ? onResume(empty[0].project.id) : onNew()} />
+    </>}
+    {projects.length > empty.length && <Heading>制作中の下書き</Heading>}
+    {empty.length > 0 && <StudioAction label={`空の下書き ${empty.length}件`} expanded={showEmpty} icon={showEmpty ? 'chevron-up' : 'chevron-down'}
+      onPress={() => setShowEmpty(!showEmpty)} />}
+    {projects.filter(({ project }) => showEmpty || !emptyIds.has(project.id)).map(({ project, draft, i }) => {
       const text = draft?.text.trim() ?? '';
-      const title = project.title || (text ? toSeedSnippet({ body: text }, 29) : '題名のない下書き');
+      const material = store.sourceSnapshots.find((item) => item.id === draft?.materials[0]?.snapshotId);
+      const original = material && store.seeds.find((seed) => seed.id === material.source.ref.seedId && !seed.deletedAt);
+      const title = project.title || (text ? toSeedSnippet({ body: text }, 29) : original ? `${toSeedSnippet(original, 29)}からの下書き` : `白紙の下書き ${i + 1}`);
       const versions = store.atelierRevisions.filter(({ projectId }) => projectId === project.id).length;
-      const detail = versions ? `残した版 ${versions}件` : text ? '書きかけ' : '下書きは空です';
+      const detail = versions ? `残した版 ${versions}件` : draft?.materials.length ? `材料 ${draft.materials.length}枚` : text ? '書きかけ' : '本文をまだ書いていません';
       return <StudioRow key={project.id} title={title} detail={detail} icon="document-text-outline"
         label={`${project.title ?? `アトリエ ${i + 1}`}を再開`} onPress={() => onResume(project.id)} />;
     })}
@@ -57,7 +86,7 @@ export function AtelierLibrary({ store, notice, hasAccess, backLabel, onBack, on
   </ScrollView>;
 }
 
-function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, onOriginMap, advanced, canUseAdvanced, comparison }: Props & {
+function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, onOriginMap, advanced, canUseAdvanced, canUseAI, comparison, onCraft }: Props & {
   project: AtelierProject; draft: AtelierDraft; store: GardenStoreV3;
 }) {
   const [notice, setNotice] = React.useState('');
@@ -74,6 +103,8 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
   const [panel, setPanel] = React.useState<typeof panels[number]['id']>('draft');
   const [tools, setTools] = React.useState(false);
   const [openMaterial, setOpenMaterial] = React.useState<string>();
+  const [deck, setDeck] = React.useState<DraftDeck>();
+  const [deckOpen, setDeckOpen] = React.useState(false);
   const lock = React.useRef(false);
   const selectedRange = React.useRef({ start: 0, end: 0 });
   const ids = { projectId: draft.projectId, branchId: draft.branchId };
@@ -90,7 +121,7 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
   const center = store.seeds.find((seed) => seed.id === centerId && !seed.deletedAt);
   const fixtureMaterial = draft.materials.map((item) => store.sourceSnapshots.find((snapshot) => snapshot.id === item.snapshotId))
     .find((snapshot) => snapshot?.source.ref.seedId === 'example-0' && snapshot.text === '長い日記は続かない。帰り道の気づきを、もっと手軽に残してみたい。');
-  const hint = store.atelierSuggestions.filter((entry) => entry.projectId === project.id && entry.branchId === draft.branchId).at(-1);
+  const hint = store.atelierSuggestions.filter((entry) => entry.projectId === project.id && entry.branchId === draft.branchId && entry.requestId.startsWith('offline-example:')).at(-1);
   const canInsert = hint && buffer.text === draft.text && atelierExampleCurrent(store, draft, hint);
 
   async function perform(action: () => Promise<void>) {
@@ -120,10 +151,53 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
     commitAdvanced((target) => trackPin({ target, id: createId(), range, at: now() }));
   }
 
+  function openBench() {
+    void perform(async () => {
+      const current = currentDraft();
+      if (!current || !canUseAdvanced()) return;
+      const seedIds = current.materials.flatMap(({ snapshotId }) => {
+        const snapshot = store.sourceSnapshots.find((item) => item.id === snapshotId);
+        return snapshot?.source.ref.part === 'body' && materialState(store.seeds, snapshot) === 'current' ? [snapshot.source.ref.seedId] : [];
+      });
+      onCraft?.({ seedIds, target: { ...ids, expected: current.editRevision } });
+    });
+  }
   function beginAdoption() {
     if (!center || !selected) return;
     setAdoption({ id: createId(), revisionId: selected.id, centerId: center.id, centerText: center.body, newSynthesisId: createId(),
       oldSynthesis: center.synthesis, snapshotId: createId(), at: now() });
+  }
+
+  function openDraftDeck() {
+    void perform(async () => {
+      const current = currentDraft();
+      if (!current?.text.trim() || !canUseAI()) return;
+      const baseTextDigest = textDigest(current.text);
+      setDeck((before) => before?.target.expected === current.editRevision && before.baseTextDigest === baseTextDigest ? before : {
+        target: { ...ids, expected: current.editRevision }, baseTextDigest, cards: [],
+        original: { title: project.title || '今の下書き', body: ideaExcerpt(current.text) },
+      });
+      Keyboard.dismiss(); setDeckOpen(true);
+    });
+  }
+
+  if (deckOpen && deck) {
+    const canDraw = () => {
+      const current = currentDraft();
+      return canUseAdvanced() && current?.editRevision === deck.target.expected && textDigest(current.text) === deck.baseTextDigest;
+    };
+    return <StudioIdeaDeck original={deck.original} cards={deck.cards} aim="下書きの発想を残し、別の小さな作品や体験へ展開する"
+      canDraw={canDraw} canUseAI={canUseAI} asAI={(idea) => idea} originLabel="下書きの冒頭"
+      aiScope="今のカードの冒頭を端末内で使います。" backLabel="案を引く画面から下書きへ戻る" onBack={() => setDeckOpen(false)}
+      onDraw={(card) => setDeck((before) => before && { ...before, cards: [...before.cards, card].slice(-3) })}
+      useLabel="この案を下書きに加える" onUse={async (id, idea) => {
+        if (!id) return undefined;
+        const result = await writer.run(requirePlusAccess(appendAtelierIdea(deck.target, { id, idea, baseTextDigest: deck.baseTextDigest, at: now() }),
+          () => canUseAdvanced() && canUseAI()));
+        if (!result.ok) return result.detail ?? '案を保存できませんでした。もう一度試せます。';
+        setDeckOpen(false); setNotice('下書きの末尾に案を加えました');
+        return undefined;
+      }} />;
   }
 
   const difference = selected && changedRange(selected.text, buffer.text);
@@ -144,6 +218,8 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
       <Heading title>{project.title || 'アトリエ'}</Heading></>}
     {(!comparison || panel === 'materials') && <SectionCard>
       {!comparison && <Heading>材料棚</Heading>}
+      {advanced && onCraft && <StudioAction label="材料を作業台で組み合わせる" icon="construct-outline" onPress={openBench} disabled={locked} />}
+      <StudioCraftSources store={store} ids={draft.insertedSuggestionIds} />
       {comparison && !draft.materials.length && !picker && <Text style={studioStyles.muted}>下書きの横に置きたいメモを選べます。</Text>}
       {draft.materials.map(({ snapshotId, versionMode }) => {
         const snapshot = store.sourceSnapshots.find(({ id }) => id === snapshotId);
@@ -179,6 +255,8 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
     </SectionCard>}
     {(!comparison || panel === 'draft') && <View style={comparison ? editorStyles.drafting : studioStyles.card}>
       {!comparison && <Heading>作業中の文</Heading>}
+      {comparison && onCraft && advanced && <StudioRow title="作業台から案を加える" detail="選んだメモの一節を組み合わせる"
+        icon="construct-outline" onPress={openBench} disabled={locked} />}
       {(!comparison || tools || project.branches.length > 1) && <Actions>{project.branches.map((branch) => <PlusButton key={branch.id} label={branch.name ?? '案'} disabled={locked} selected={branch.id === draft.branchId}
         onPress={() => commit(() => chooseAtelierBranch(project.id, branch.id, createId()))} />)}
         {advanced && <PlusButton label="別の案を書く" disabled={locked} onPress={() => commitAdvanced(() => forkAtelier(project.id, createId(), now()))} />}</Actions>}
@@ -188,6 +266,8 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
           if (!movePins(draft.text, text, draft.pinnedExcerpts)) { setNotice('固定した一節を外してから編集できます'); return; }
           buffer.edit(text);
         }} />
+      {advanced && canUseAI() && <StudioAction label="下書きからAIで別案を引く" title="AIで別案を引く" icon="sparkles-outline"
+        disabled={locked || !buffer.text.trim()} onPress={openDraftDeck} />}
       <Actions>
         {advanced && <StudioAction label="この版を残す" icon="bookmark-outline" primary disabled={locked || !buffer.text.trim()} onPress={() => commitAdvanced((target) => saveAtelierRevision(target, createId(), now()), () => {
           setChosen(undefined); setNotice('版を保存しました');
@@ -227,6 +307,7 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
         onPress={() => { setChosen(entry.id); setAdoption(undefined); }} />)}</Actions>}
       {selected && <>
         <Text selectable style={plusStyles.original}>{selected.text}</Text>
+        <StudioCraftSources key={selected.id} store={store} ids={selected.insertedSuggestionIds} />
         <Actions>
           {advanced && <PlusButton label="作業中の文と比べる" selected={compare} onPress={() => setCompare(!compare)} />}
           {advanced && <PlusButton label="この版から考え直す" disabled={locked} onPress={() => commitAdvanced(() => forkAtelier(project.id, createId(), now(), selected.id))} />}
@@ -256,7 +337,9 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
 }
 
 const editorStyles = StyleSheet.create({
-  welcome: { backgroundColor: '#edf1e5', padding: 16 },
+  welcome: { backgroundColor: '#edf1e5', borderColor: '#c8d8c7', padding: 16, gap: 12 },
+  sequence: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  startLabel: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 5 },
   drafting: { gap: 10 },
   paper: { minHeight: 230, fontSize: 17, lineHeight: 27, borderColor: '#dcd6c5', backgroundColor: studioColors.surface },
   material: { gap: 7, paddingBottom: 4 },

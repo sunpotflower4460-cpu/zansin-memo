@@ -120,9 +120,17 @@ const atelierRevision = object({
 }).refine(matchesPins);
 const atelierSuggestion = object({
   id, requestId: id, resultId: id, projectId: id, branchId: id, baseEditRevision: count, baseTextDigest: id,
+  craft: object({
+    recipe: z.enum(['experience', 'experiment', 'letter']).optional(), generator: z.enum(['recipe', 'on_device']), title: text,
+    uses: z.array(text.min(1).max(200)).min(2).max(3).optional(),
+  }).optional(),
   kind: z.enum(['perspective', 'title', 'outline']), content: text.min(1), evidence: z.array(evidence),
   processingRootSeedIds: ids, permissionEpochs: z.record(id, count), decision: z.enum(['pending', 'inserted', 'dismissed']),
   availability, insertedAt: time.optional(), createdAt: time,
+}).refine(({ craft, evidence }) => {
+  if (!craft) return true;
+  if (!craft.recipe) return craft.generator === 'on_device' && !craft.uses && evidence.length === 0;
+  return !craft.uses || (craft.generator === 'recipe' && craft.uses.length === evidence.length);
 });
 const adoptionRecord = object({
   id, atelierRevisionId: id, centerSeedId: id, synthesisId: id, previousSynthesisSnapshotId: id.optional(), adoptedAt: time,

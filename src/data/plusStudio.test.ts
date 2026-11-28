@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildSeed } from '../domain/gardenCommands';
-import { rankInsights, settleInsight, shortlistInsights } from '../domain/plus/insights';
+import { insightMaterials, rankInsights, settleInsight, shortlistInsights } from '../domain/plus/insights';
 import { indexMap } from '../domain/plus/map';
 import { adjacentMonth, monthDays, recordDays, saveReflection, saveStudioArrangement, saveStudioPreferences } from '../domain/plus/studio';
 import { canPlaceStudioNode, constellationFigure, constellationGroups, placeStudioNodes, radialGraph, studioMapLabel } from '../domain/plus/studioGraph';
@@ -56,8 +56,10 @@ test('Studio suggests real excerpts, distinguishes pending and accepted edges, a
   const suggestions = rankInsights(shortlist);
   const chosen = suggestions.find(({ to }) => to.id === 'example-9')!;
   assert.equal(chosen.kind, '目的と手がかり');
-  assert.equal(chosen.from.body.includes(chosen.evidence[0]), true);
-  assert.equal(chosen.to.body.includes(chosen.evidence[1]), true);
+  assert.equal(chosen.clue, '一言だけ書く');
+  assert.deepEqual(insightMaterials(chosen).map(({ seed, excerpt }) => seed.body.slice(excerpt.start, excerpt.end)),
+    chosen.evidence.map(({ quote }) => quote));
+  assert.ok(chosen.evidence.every(({ mark }) => mark));
   const edgeId = connectionId(chosen.from.id, chosen.to.id);
   const graph = radialGraph(index, chosen.from, { width: 347, height: 285 }, [chosen], false);
   assert.equal(graph.lines.find(({ id }) => id === edgeId)?.suggested, true);
@@ -70,11 +72,41 @@ test('Studio suggests real excerpts, distinguishes pending and accepted edges, a
   assert.equal(accepted.connections.length, initial.connections.length + 1);
   assert.equal(accepted.connections.find(({ id }) => id === edgeId)?.note, undefined);
   assert.deepEqual(accepted.seeds, initial.seeds);
+  const withNote = settleInsight(chosen, 'connect', 'decision-note', today, ' 私も寝る前に書いてみる ').apply(initial);
+  assert.ok(!('rejected' in withNote));
+  assert.equal(withNote.connections.find(({ id }) => id === edgeId)?.note, '私も寝る前に書いてみる');
+  assert.equal(settleInsight(chosen, 'connect', 'retry-note', today, '上書き').apply(withNote), withNote);
   const stale = { ...initial, seeds: initial.seeds.map((seed) => seed.id === chosen.to.id ? { ...seed, body: '別の内容' } : seed) };
   assert.ok('rejected' in settleInsight(chosen, 'connect', 'decision3', today).apply(stale));
   const excluded = { ...initial, permissions: [{ seedId: chosen.to.id, epoch: 0, externalAi: 'deny' as const, discovery: 'exclude' as const, changedAt: today }] };
   assert.equal(shortlistInsights(index, excluded, chosen.to.id), undefined);
   assert.ok('rejected' in settleInsight(chosen, 'connect', 'decision4', today).apply(excluded));
+});
+
+test('purpose and evidence stay in reading order even when the goal is the suggested note', () => {
+  const store = { ...emptyStoreV3(), ...buildStudioExample(new Date(today)) };
+  const index = indexMap(store.seeds, store.connections);
+  const suggestions = rankInsights(shortlistInsights(index, store, 'example-0')!);
+  const looseHabit = suggestions.find(({ to }) => to.id === 'example-11')!;
+  assert.equal(looseHabit.kind, '共通のテーマ');
+  assert.equal(looseHabit.goal, undefined);
+  const reversed = rankInsights(shortlistInsights(index, store, 'example-2')!).find(({ to }) => to.id === 'example-0')!;
+  assert.equal(reversed.goal, 1);
+  assert.deepEqual(insightMaterials(reversed).map(({ seed, excerpt }) => [seed.id, excerpt.quote]), [
+    ['example-0', '帰り道の気づきを、もっと手軽に残してみたい。'], ['example-2', '散歩の写真は自然に撮り続けている。'],
+  ]);
+});
+
+test('a common word late in a long sentence is highlighted at its exact, unnormalized range', () => {
+  const first = buildSeed('first', { body: `  🌱${'あ'.repeat(115)}ｶﾞﾗｽに触れた。` }, today);
+  const second = buildSeed('second', { body: 'ガラスで小箱を作った。' }, today);
+  const store = { ...emptyStoreV3(), seeds: [first, second] };
+  const [card] = rankInsights(shortlistInsights(indexMap(store.seeds, []), store, first.id)!);
+  assert.equal(card.clue, '「ガラス」');
+  assert.equal(card.evidence[0].clippedStart, true);
+  assert.deepEqual(insightMaterials(card).map(({ seed, excerpt }) => seed.body.slice(excerpt.start, excerpt.end)),
+    card.evidence.map(({ quote }) => quote));
+  assert.deepEqual(card.evidence.map(({ quote, mark }) => quote.slice(mark?.start, mark?.end)), ['ｶﾞﾗｽ', 'ガラス']);
 });
 
 test('semantic scores can surface an unrelated vocabulary pair without fabricating quotes', () => {
@@ -86,6 +118,7 @@ test('semantic scores can surface an unrelated vocabulary pair without fabricati
   assert.deepEqual(rankInsights(plan), []);
   const candidates = rankInsights(plan, plan.ranked.map(({ to }) => to.seed.id === second.id ? 0.88 : 0.42));
   assert.deepEqual(candidates.map(({ to, kind }) => [to.id, kind]), [[second.id, '意味が近い記録']]);
+  assert.ok(candidates[0].evidence.every(({ quote, mark }, i) => quote === [first, second][i].body && !mark));
 });
 
 test('constellation traces only actual connections and can reveal a member outside the sketch', () => {

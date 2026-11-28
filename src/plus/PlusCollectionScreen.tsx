@@ -14,6 +14,7 @@ import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { Actions, focusControl, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 import { PlusWorkPaper, paperMap } from './PlusWorkPaper';
+import { StudioCraftSources } from './StudioCraftSources';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import { useBufferedText } from './useBufferedText';
 import { makeWorkFile, makeWorkText } from './workFiles';
@@ -170,6 +171,7 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
     const height = Math.round(paperWidth * (page ? Math.SQRT2 : 1.25));
     return <ScrollView style={studioStyles.root} contentContainerStyle={plusStyles.page}>
       <StudioTitle title="作品のプレビュー" back={{ label: '内容を選び直す', onPress: () => setPreview(undefined), disabled: busy }} />
+      <StudioCraftSources store={store} ids={source.insertedSuggestionIds} label="もとにした案と一節" />
       <PlusWorkPaper content={preview.content} width={paperWidth} height={height} paperRef={paperRef} onMeasure={setUsed} />
       {used > height && <Text style={plusStyles.alert}>この内容は一枚に収まりません。文章や出典を調整できます。</Text>}
       {notice && <Text accessibilityLiveRegion="polite" style={plusStyles.alert}>{notice}</Text>}
@@ -181,12 +183,14 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
   return <ScrollView style={studioStyles.root} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}
     automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
     <StudioTitle title="作品をつくる" back={{ label: '作品づくりを閉じる', onPress: onCancel }} />
-    <StudioSegments label="作品のかたち" items={[{ id: 'card', label: 'ことばカード' }, { id: 'page', label: '地図と文章の1ページ' }]}
+    <StudioSegments label="作品のかたち" items={[{ id: 'card', label: 'ことばカード', icon: 'copy-outline' },
+      { id: 'page', label: '地図と文章の1ページ', icon: 'map-outline' }]}
       value={page ? 'page' : 'card'} onChange={(value) => setPage(value === 'page')} />
     <PlusInput accessibilityLabel="作品の題名" placeholder="題名（任意）" value={title} onChangeText={setTitle} />
     <PlusInput accessibilityLabel="作品に残す文章" value={text} multiline onChangeText={setText} />
     {!canCompose && <Text style={plusStyles.meta}>新しい作品の保存には利用権が必要です。入力中の文章はここで読めます。</Text>}
-    {comparison && <StudioAction label={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'} icon="options-outline" onPress={() => setPaperOptions(!paperOptions)} />}
+    {comparison && <StudioAction label={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'} title={paperOptions ? '設定を閉じる' : '紙面・出典'}
+      icon="options-outline" onPress={() => setPaperOptions(!paperOptions)} />}
     {(!comparison || paperOptions) && <SectionCard>
       <Heading>紙面と出典</Heading>
       <Actions><PlusButton label="和紙色" selected={layout.paper === 'washi'} onPress={() => setLayout({ ...layout, paper: 'washi' })} />
@@ -305,6 +309,7 @@ function WorkView({ content, context, newer, store, writer, onList, onRevision, 
   const live = snapshot && readSource(store.seeds, snapshot.source.ref, true);
   const linkedMaterials = [...new Map([...content.materials, ...(content.diagram?.nodes.flatMap((node) =>
     store.sourceSnapshots.find(({ id }) => id === node.sourceSnapshotId) ?? []) ?? [])].map((item) => [item.id, item])).values()];
+  const craftSource = store.atelierRevisions.find(({ id }) => id === work.atelierRevisionId);
 
   if (editing && isCurrent) return <WorkEditor writer={writer} store={store} work={work} onBack={() => setEditing(false)} onSave={(next) => { setEditing(false); onRevision(next); }} />;
   return <View style={plusStyles.full}>
@@ -318,6 +323,7 @@ function WorkView({ content, context, newer, store, writer, onList, onRevision, 
         const next = store.collectionRevisions.find(({ id }) => id === item?.currentRevisionId);
         if (next) onRevision(next);
       }} />}
+      {craftSource && <StudioCraftSources key={work.id} store={store} ids={craftSource.insertedSuggestionIds} label="もとにした案と一節" />}
       <PlusWorkPaper content={content} width={width} height={height} paperRef={paperRef} onMeasure={setUsed} />
       {overflow && <Text style={plusStyles.alert}>一枚には収まりません。文章を調整するか、テキストで取り出せます。</Text>}
       {(content.hidden.length > 0 || content.missingMaterials > 0) && <Text style={plusStyles.meta}>削除・参照できない材料の引用を隠しています。ご自身の文章に材料の内容が残っている場合は、共有前に確認できます。</Text>}
