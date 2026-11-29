@@ -6,6 +6,7 @@ import { connectionId } from '../data/gardenModel';
 import type { StudioPlacement, StudioPreferences } from '../domain/plus/contracts';
 import type { Suggestion } from '../domain/plus/insights';
 import type { MapIndex } from '../domain/plus/map';
+import type { RadialGroup } from '../domain/plus/studioAtlas';
 import { canPlaceStudioNode, clampStudioPosition, placeStudioNodes, radialGraph, studioMapLabel, withStudioNodes,
   type RadialNeighborhood, type StudioGraph, type StudioNode } from '../domain/plus/studioGraph';
 import type { Seed } from '../domain/types';
@@ -15,12 +16,12 @@ import { IconButton } from './StudioUI';
 import { buttonSelectionProps } from './PlusUI';
 
 export const mapPalettes = {
-  paper: { label: '和紙', art: '#eef0e6', node: '#fffcf2', ink: '#253e31', border: '#a9b69e',
-    center: '#204b38', onCenter: '#fffdf2', line: '#56765f', highlight: '#214e39', candidate: '#854b30' },
+  paper: { label: '和紙', art: '#f1f1e8', node: '#fffdf6', ink: '#253e31', border: '#acbba6', step: '#f1f5eb', bundle: '#e3eddf',
+    center: '#204936', onCenter: '#fffdf2', line: '#617c65', highlight: '#214e39', candidate: '#854b30' },
   indigo: { label: '藍', art: '#e6eef3', node: '#f9fcff', ink: '#203a53', border: '#9ab6ca',
-    center: '#244b6d', onCenter: '#f6fcff', line: '#4f6e8c', highlight: '#254e70', candidate: '#854928' },
+    center: '#244b6d', onCenter: '#f6fcff', line: '#4f6e8c', highlight: '#254e70', candidate: '#854928', step: '#eef6fb', bundle: '#d6e7f4' },
   night: { label: '月夜', art: '#1c2439', node: '#2c3956', ink: '#f5f0ff', border: '#6d80a8',
-    center: '#dac9f4', onCenter: '#20172f', line: '#a1acd2', highlight: '#decaff', candidate: '#fbd0a5' },
+    center: '#dac9f4', onCenter: '#20172f', line: '#a1acd2', highlight: '#decaff', candidate: '#fbd0a5', step: '#303e5c', bundle: '#3c4968' },
 };
 
 type Camera = { x: number; y: number; scale: number };
@@ -37,7 +38,7 @@ function touchSpan(event: GestureResponderEvent) {
     distance: Math.max(1, Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY)) };
 }
 
-function pathFor({ a, b }: StudioGraph['lines'][number]) {
+function pathFor({ a, b }: Pick<StudioGraph['lines'][number], 'a' | 'b'>) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   if (!dx && !dy) return `M ${a.x} ${a.y}`;
@@ -61,11 +62,28 @@ function pathFor({ a, b }: StudioGraph['lines'][number]) {
   return `M ${start.x} ${start.y} C ${mid} ${start.y}, ${mid} ${end.y}, ${end.x} ${end.y}`;
 }
 
-export function StudioMapCanvas({ index, center, selected, emphasisId, palette, suggestions, expanded, neighborhood, viewKey,
-  back, onDepth, onMore, moreButton, onAtlas, atlasButton, onSelect, fitRequest, placement, arrange, fullScreen }: {
-  index: MapIndex; center: Seed; selected: string; emphasisId?: string; palette: StudioPreferences['palette'];
-  suggestions: readonly Suggestion[]; expanded: boolean; neighborhood: RadialNeighborhood; viewKey: string;
-  back?: { title: string; onPress: () => void }; onDepth?: () => void; onMore: (visibleIds: string[]) => void; moreButton: React.Ref<View>;
+function foldedBranch(graph: StudioGraph, groups: readonly RadialGroup[], selected: string, emphasisId?: string) {
+  const visible = new Map(graph.nodes.map((node) => [node.seed.id, node]));
+  const parents = new Set(graph.nodes.map(({ via }) => via));
+  const outermost = [...graph.nodes].reverse();
+  const options = groups.flatMap((group) => {
+    const anchor = visible.get(group.anchorId);
+    if (!anchor) return [];
+    const count = group.seedIds.reduce((total, id) => total + Number(!visible.has(id)), 0);
+    if (count < 2) return [];
+    const slot = outermost.find(({ seed, isCenter, suggested }) => !isCenter && !suggested && seed.id !== selected &&
+      seed.id !== emphasisId && !parents.has(seed.id) && group.seedIds.includes(seed.id));
+    return slot ? [{ group, anchor, slot, count: count + 1 }] : [];
+  });
+  return options.sort((a, b) => b.count - a.count)[0];
+}
+
+export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia, palette, suggestions, expanded, neighborhood, groups, viewKey,
+  back, onDepth, onMore, moreButton, foldedButton, onAtlas, atlasButton, onSelect, fitRequest, placement, arrange, fullScreen }: {
+  index: MapIndex; center: Seed; selected: string; emphasisId?: string; routeVia?: string; palette: StudioPreferences['palette'];
+  suggestions: readonly Suggestion[]; expanded: boolean; neighborhood: RadialNeighborhood; groups?: readonly RadialGroup[]; viewKey: string;
+  back?: { title: string; onPress: () => void }; onDepth?: () => void; onMore: (visibleIds: string[], groupId?: string) => void;
+  moreButton: React.Ref<View>; foldedButton: React.Ref<View>;
   onAtlas?: () => void; atlasButton: React.Ref<View>; onSelect: (id: string) => void; fitRequest: number;
   placement?: readonly StudioPlacement[]; arrange?: Arrange; fullScreen?: { active: boolean; label: string; onPress: () => void };
 }) {
@@ -92,6 +110,10 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
   const graph = React.useMemo(() => drag && placed
     ? withStudioNodes(placed, placed.nodes.map((node) => node.seed.id === drag.node.seed.id ? { ...node, x: drag.x, y: drag.y } : node)) : placed,
     [drag, placed]);
+  const folded = React.useMemo(() => graph && groups && !arrange ? foldedBranch(graph, groups, selected, emphasisId) : undefined,
+    [arrange, emphasisId, graph, groups, selected]);
+  const omittedId = folded?.slot.seed.id;
+  const visibleIds = React.useMemo(() => graph?.nodes.flatMap(({ seed }) => seed.id === omittedId ? [] : [seed.id]) ?? [], [graph, omittedId]);
   const edit = React.useRef({ arrange, placed, automatic, onSelect });
   edit.current = { arrange, placed, automatic, onSelect };
 
@@ -213,22 +235,28 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
   }
 
   const selectedNode = graph?.nodes.find(({ seed }) => seed.id === selected);
-  const via = selectedNode?.via;
+  const via = routeVia ?? selectedNode?.via;
   const lines = React.useMemo(() => {
     const path = selected !== center.id ? new Set([
       connectionId(via ?? center.id, selected), ...(via ? [connectionId(center.id, via)] : []),
     ]) : undefined;
-    const links = graph?.lines ?? [];
+    const links = graph?.lines.filter(({ a, b }) => a.seed.id !== omittedId && b.seed.id !== omittedId) ?? [];
     const hasPath = links.some((line) => path?.has(line.id));
     return links.map((line) => ({
       line, active: hasPath ? Boolean(path?.has(line.id)) : selected !== center.id && (line.a.seed.id === selected || line.b.seed.id === selected),
       branch: line.a.isCenter || line.b.isCenter || line.a.via === line.b.seed.id || line.b.via === line.a.seed.id,
     })).sort((a, b) => Number(a.active) - Number(b.active));
-  }, [center.id, graph, selected, via]);
+  }, [center.id, graph, omittedId, selected, via]);
   const focusRoute = lines.some(({ active }) => active);
-  const hidden = graph?.hidden ?? 0;
+  const hidden = React.useMemo(() => {
+    if (!groups) return graph?.hidden ?? 0;
+    const visible = new Set(visibleIds);
+    return groups.reduce((total, { seedIds }) => total + seedIds.reduce((count, id) => count + Number(!visible.has(id)), 0), 0);
+  }, [graph, groups, visibleIds]);
   const hasCandidates = lines.some(({ line }) => line.suggested);
   const moved = camera.scale !== 1 || camera.x !== 0 || camera.y !== 0;
+  const shownByFold = moved ? 0 : folded?.count ?? 0;
+  const showMore = graph && (graph.hidden > 0 || folded) && hidden > shownByFold;
   return <View ref={surface} testID="studio-map-canvas" onLayout={({ nativeEvent }) => {
     const { width: nextWidth, height: nextHeight } = nativeEvent.layout;
     if (nextWidth > 0 && nextHeight > 0) setSize((before) => before.width === nextWidth && before.height === nextHeight
@@ -241,6 +269,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
         <View style={[StyleSheet.absoluteFill, { transform: [{ scale: camera.scale }] }]}>
           <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
             <Svg height={height} width={width}>
+              {folded && <Path d={pathFor({ a: folded.anchor, b: folded.slot })} fill="none" stroke={colors.line} strokeWidth={2} strokeLinecap="round" />}
               {lines.map(({ line, active, branch }) => {
                 const path = pathFor(line);
                 const ink = line.suggested ? colors.candidate : active ? colors.highlight : colors.line;
@@ -253,6 +282,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
             </Svg>
           </View>
           {graph.nodes.map(({ seed, x, y, width: nodeWidth, height: nodeHeight, isCenter, suggested, via: parent }) => {
+            if (seed.id === omittedId) return null;
             const active = seed.id === selected;
             const intermediate = seed.id === via;
             const filled = isCenter;
@@ -276,7 +306,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
                 dragged.current = false;
               }}
               style={({ pressed }) => [styles.node, { left: x - nodeWidth / 2, top: y - nodeHeight / 2, width: nodeWidth, height: nodeHeight,
-                backgroundColor: filled ? colors.center : colors.node, borderColor: moving && !drag?.valid ? '#b34839' :
+                backgroundColor: filled ? colors.center : parent ? colors.step : colors.node, borderColor: moving && !drag?.valid ? '#b34839' :
                   suggested ? colors.candidate : active || intermediate ? colors.highlight : colors.border,
                 borderWidth: active || suggested ? 2 : intermediate ? 1.5 : 1, borderStyle: suggested ? 'dashed' : 'solid',
                 opacity: pressed ? 0.78 : 1, zIndex: moving ? 2 : 1 },
@@ -290,6 +320,16 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
               {arrange && <Ionicons aria-hidden name="move-outline" size={12} color={ink} style={styles.handle} />}
             </Pressable>;
           })}
+          {folded && <Pressable ref={foldedButton} accessibilityRole="button" testID="studio-map-folded-branch"
+            accessibilityLabel={`「${folded.group.title}」の続き ${folded.count}件を開く`}
+            onPress={() => { if (!dragged.current) onMore(visibleIds, folded.group.id); dragged.current = false; }} onPressIn={() => { dragged.current = false; }}
+            style={({ pressed }) => [styles.node, styles.bundle, { left: folded.slot.x - folded.slot.width / 2,
+              top: folded.slot.y - folded.slot.height / 2, width: folded.slot.width, height: folded.slot.height,
+              borderColor: colors.line, backgroundColor: colors.bundle }, pressed && styles.pressed]}>
+            <View style={styles.bundleCount} aria-hidden><Ionicons name="layers-outline" size={12} color={colors.ink} />
+              <Text maxFontSizeMultiplier={1.18} style={[styles.moreCount, { color: colors.ink }]}>+{folded.count}</Text></View>
+            <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={[styles.bundleText, { color: colors.ink }]}>{folded.group.title}</Text>
+          </Pressable>}
         </View>
       </View>}
     </View>
@@ -301,16 +341,13 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
           <Ionicons name="chevron-back" size={15} color={colors.ink} />
           <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={[styles.buttonText, styles.backTitle, { color: colors.ink }]}>{back.title}</Text>
         </Pressable>}
-        {graph && hidden > 0 ? <Pressable ref={moreButton} accessibilityRole="button" accessibilityLabel={`地図にないメモ ${hidden}件を探す`}
-          accessibilityHint="一覧から選んだメモを今の地図に表示できます"
-          onPress={() => onMore(graph.nodes.map(({ seed }) => seed.id))}
+        {!arrange && showMore ? <Pressable ref={moreButton} accessibilityRole="button" accessibilityLabel={groups ? `続きの枝 ${hidden}件を探す` : `地図にないメモ ${hidden}件を探す`}
+          accessibilityHint={groups ? '中心とつながる枝からメモを探せます' : '選んだメモを今の地図に表示できます'}
+          onPress={() => onMore(visibleIds)}
           style={({ pressed }) => [styles.mapButton, styles.more, { backgroundColor: colors.node, borderColor: colors.border }, pressed && styles.pressed]}>
-          {(!back || width >= 350) && <Ionicons name="list-outline" size={15} color={colors.ink} />}
-          <View>
-            <Text maxFontSizeMultiplier={1.1} style={[styles.buttonText, { color: colors.ink }]}>地図にないメモ</Text>
-            <Text maxFontSizeMultiplier={1.1} style={[styles.moreCount, { color: colors.ink }]}>{hidden}件を探す</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={12} color={colors.ink} />
+          {(!back || width >= 350) && <Ionicons name={groups ? 'git-branch-outline' : 'list-outline'} size={15} color={colors.ink} />}
+          <Text maxFontSizeMultiplier={1.1} style={[styles.buttonText, { color: colors.ink }]}>{groups ? '続きの枝' : 'ほかのメモ'}</Text>
+          <Text maxFontSizeMultiplier={1.1} style={[styles.moreCount, { color: colors.ink }]}>+{hidden}</Text>
         </Pressable> : graph?.scope === 1 && <Text pointerEvents="none" style={[styles.caption, { color: colors.ink }]}>つながりはまだありません</Text>}
       </View>
       {onDepth && <Pressable accessibilityRole="button" {...buttonSelectionProps(expanded)}
@@ -318,7 +355,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, palette, 
         style={({ pressed }) => [styles.mapButton, { backgroundColor: expanded ? colors.center : colors.node, borderColor: expanded ? colors.center : colors.border },
           pressed && styles.pressed]}>
         <Ionicons name="git-branch-outline" size={15} color={expanded ? colors.onCenter : colors.ink} />
-        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: expanded ? colors.onCenter : colors.ink }]}>2つ先まで</Text>
+        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: expanded ? colors.onCenter : colors.ink }]}>{expanded ? '2つ先' : '枝の先'}</Text>
       </Pressable>}
     </View>
     {!arrange && <View pointerEvents="box-none" style={styles.bottom}>
@@ -353,6 +390,9 @@ const styles = StyleSheet.create({
   nodeText: { fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'center' },
   centerText: { fontSize: 17, lineHeight: 21, fontFamily: theme.fonts.serif },
   clusterText: { fontSize: 12, lineHeight: 15 },
+  bundle: { gap: 1, zIndex: 1, borderWidth: 1 },
+  bundleCount: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  bundleText: { fontSize: 11, lineHeight: 13, fontWeight: '700', textAlign: 'center' },
   top: { position: 'absolute', top: 6, left: 7, right: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
   topLeading: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
   mapButton: { minHeight: 44, borderRadius: 11, borderWidth: 1, paddingHorizontal: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },

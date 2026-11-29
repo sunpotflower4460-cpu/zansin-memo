@@ -27,11 +27,11 @@
         <p class="eyebrow"><span class="status-dot"></span>ブラウザ体験</p>
         <h1 id="hero-title">メモを見渡し、<br>一枚の作品に。</h1>
         <p class="intro">つながりをたどり、気になる一節を組み合わせる。きざしPlusの今の画面を、例のメモで試せます。</p>
-        <a class="button primary" href="./try/?plus=map">例の庭を開く <span aria-hidden="true">↗</span></a>
+        <a class="button primary" href="./try/?plus=map&amp;view=mindmap">例の庭を開く <span aria-hidden="true">↗</span></a>
         <p class="demo-note">体験中の変更は、ページを開いている間だけ有効です。</p>
       </div>
-      <div class="hero-stage" aria-label="全体図と作業台の画面">
-        <img class="hero-map" src="./media/map.webp" width="390" height="740" alt="庭の全体図。中心の散歩の記録から、雨の日の音などの枝が左右に伸びる">
+      <div class="hero-stage" aria-label="マインドマップと作業台の画面">
+        <img class="hero-map" src="./media/mindmap.webp" width="390" height="740" alt="散歩の記録から雨の日の音、写真を一枚選ぶへ伸びるマインドマップ。続きのメモは件数つきの枝から開ける">
         <img class="hero-atelier" src="./media/atelier.webp" width="390" height="740" alt="アイデアの作業台。色の違う素材カードと、案の流れが見える">
       </div>
       <div class="glance" aria-label="提供と確認の状況">
@@ -43,7 +43,7 @@
     <section class="wrap features" id="features" aria-labelledby="feature-title">
       <h2 id="feature-title">画面を選んで試す</h2>
       <nav class="feature-tabs" aria-label="Plusの機能">
-        <a href="#feature-map" id="tab-map">全体図</a>
+        <a href="#feature-map" id="tab-map">マインドマップ</a>
         <a href="#feature-stars" id="tab-stars">星座</a>
         <a href="#feature-connect" id="tab-connect">つなぐ</a>
         <a href="#feature-atelier" id="tab-atelier">アトリエ</a>
@@ -51,10 +51,13 @@
       </nav>
       <article class="feature-panel map" id="feature-map" data-panel>
         <div class="feature-copy">
-          <p class="feature-kicker">マインドマップの全体図</p>
+          <p class="feature-kicker">マインドマップ</p>
           <h3>遠くのメモまで<br>つながりをたどる</h3>
-          <p>中心から左右に伸びる枝を、名前と件数で見渡せます。「雨の日の音」を開くと、一日の便りまでの経路を、保存した理由と一緒にたどれます。</p>
-          <a class="button primary" href="./try/?plus=map">全体図を開く <span aria-hidden="true">↗</span></a>
+          <p>枝の件数カードを開くと、その先のメモを図で探せます。選んだメモから新しい線を伸ばしたり、全体図で遠くまでの経路を読んだりできます。</p>
+          <div class="feature-actions">
+            <a class="button primary" href="./try/?plus=map&amp;view=mindmap">マインドマップを開く <span aria-hidden="true">↗</span></a>
+            <a class="button secondary" href="./try/?plus=map">全体図を開く</a>
+          </div>
         </div>
         <div class="screen"><img src="./media/map.webp" alt="中央のメモから左右のカードに線が伸びる。各カードには枝の名前、メモの件数と例がある" width="390" height="740"></div>
       </article>

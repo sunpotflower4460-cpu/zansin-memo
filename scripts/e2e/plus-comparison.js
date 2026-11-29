@@ -100,6 +100,9 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await openExample('map');
     await heading('庭の全体図').waitFor();
     await button('「雨の日の音」のまとまりを開く').waitFor();
+    await openExample('map&view=mindmap');
+    await page.getByTestId('studio-map-folded-branch').waitFor();
+    await page.getByTestId('studio-map-node-example-2').waitFor();
     await openExample('stars');
     await heading('話題の星座').waitFor();
     await button('「街歩き」の星座を開く').waitFor();
@@ -127,6 +130,22 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('メモを書く').waitFor();
     assert.equal(await button('紹介ページに戻る').count(), 0);
     assert.deepEqual(errors, []);
+    if (process.env.PLUS_REVIEW_SHELL) {
+      const mobile = await browser.newPage({ isMobile: true, viewport: { width: 390, height: 740 },
+        userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/18.6 Mobile/15E148 Safari/604.1' });
+      const url = new URL('?plus=map&view=mindmap', comparisonUrl).href;
+      await mobile.route((asset) => /Ionicons[^/]*\.ttf$/.test(asset.pathname), (route) => route.abort());
+      await mobile.route(url, (route) => route.fulfill({ path: process.env.PLUS_REVIEW_SHELL, contentType: 'text/html' }));
+      await mobile.goto(url);
+      await mobile.getByTestId('studio-map-folded-branch').waitFor();
+      const embedded = await mobile.evaluate(async () => {
+        await document.fonts.ready;
+        const font = Array.from(document.fonts).find(({ family }) => family.replaceAll('"', '') === 'ionicons');
+        return font?.status;
+      });
+      assert.equal(embedded, 'loaded', 'packaged icons render even when their HTTP font file cannot load');
+      await mobile.close();
+    }
     console.log('PASS production exclusion, Plus switch, purchase and expiry, saved drafts, guide focus, five isolated review examples');
   } finally {
     await browser.close();

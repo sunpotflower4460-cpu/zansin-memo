@@ -166,8 +166,9 @@ export function radialGraph(index: MapIndex, center: Seed, { width, height }: Si
       (direct.has(selectedId) || hintIds.has(selectedId) || second.some(({ id }) => id === selectedId))) {
     columns = mapColumns(neighborhood.direct, [...hintIds], second, perSide, emphasisId, selectedId);
   }
+  const wideBranches = width >= 540 && columns.some((column) => column.some(({ via }) => via));
   const nodes: Node[] = [{
-    seed: center, x: width / 2, y: centerY, width: Math.min(205, width * 0.34), height: 70, isCenter: true, suggested: false,
+    seed: center, x: width / 2, y: centerY, width: Math.min(205, width * (wideBranches ? 0.22 : 0.34)), height: 70, isCenter: true, suggested: false,
   }];
   for (const side of [0, 1]) {
     const group = columns[side];
@@ -175,9 +176,10 @@ export function radialGraph(index: MapIndex, center: Seed, { width, height }: Si
     group.forEach(({ id, via }, i) => {
       const seed = index.byId.get(id);
       if (!seed) return;
-      const column = via ? 0.16 : 0.167;
+      const column = wideBranches ? (via ? 0.105 : 0.288) : (via ? 0.147 : 0.175);
+      const cardWidth = wideBranches ? (via ? 0.16 : 0.18) : (via ? 0.248 : 0.278);
       nodes.push({ seed, x: width * (side ? 1 - column : column), y: centerY + (i - (group.length - 1) / 2) * spacing,
-        width: Math.min(167, width * (via ? 0.264 : 0.283)), height: via ? 44 : 48,
+        width: Math.max(44, Math.min(167, width * cardWidth)), height: via ? 44 : 48,
         isCenter: false, suggested: hintIds.has(id), via });
     });
   }

@@ -135,11 +135,13 @@ const PlusComparison = process.env.EXPO_PUBLIC_KIZASHI_PLUS_COMPARISON === '1'
 
 export default function App() {
   const DevelopmentPage = PlusStorageMeasure ?? PlusPreview;
-  const review = PlusComparison && Platform.OS === 'web' ? new URLSearchParams(window.location.search).get('plus') : undefined;
+  const reviewParams = PlusComparison && Platform.OS === 'web' ? new URLSearchParams(window.location.search) : undefined;
+  const review = reviewParams?.get('plus');
   useHideNativeSplash(Boolean(DevelopmentPage || review));
   if (PlusComparison && (review === 'map' || review === 'stars' || review === 'connect' || review === 'atelier' || review === 'works')) {
     return <React.Suspense fallback={<ActivityIndicator accessibilityLabel="例の庭を読み込み中" />}>
-      <PlusComparison sample={review} onClose={() => window.location.assign(`../#feature-${review}`)} />
+      <PlusComparison sample={review} startInMindMap={review === 'map' && reviewParams?.get('view') === 'mindmap'}
+        onClose={() => window.location.assign(`../#feature-${review}`)} />
     </React.Suspense>;
   }
   if (DevelopmentPage) {

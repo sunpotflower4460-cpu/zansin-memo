@@ -141,7 +141,8 @@ export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
       <Text style={styles.backText}>{selected ? group ? group.title : 'メモを探す' : fromApart ? '別のまとまり' : '全体図'}</Text>
     </Pressable>}
     <View style={[styles.overview, !root && styles.hidden]}>
-      <StudioAtlasMindMap index={index} centerId={centerId} atlas={atlas} limit={limit} onOpen={open} onSearch={(focus) => open('all', focus)} />
+      <StudioAtlasMindMap index={index} centerId={centerId} atlas={atlas} groups={atlas.nearby} count={atlas.depth.size - 1}
+        limit={limit} onOpen={open} onSearch={(focus) => open('all', focus)} />
       {atlas.nearby.length > limit && <StudioAction label="ほかのまとまりを表示" title={`ほかの枝 ${atlas.nearby.length - limit}組`} icon="git-branch-outline"
         onPress={() => setLimit((value) => value + batch)} />}
       {otherCount > 0 && <Pressable ref={apartButton} accessibilityRole="button" accessibilityLabel={`別のまとまり ${otherCount}件を見る`}

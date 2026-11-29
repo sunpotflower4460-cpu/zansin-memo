@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import type { GardenV3Writer, PlusCommand } from '../data/gardenV3Writer';
+import { withCoreCommand, type GardenV3Writer, type PlusCommand } from '../data/gardenV3Writer';
+import { connectSeeds } from '../domain/gardenCommands';
 import type { StudioPreferences } from '../domain/plus/contracts';
 import { requirePlusAccess } from '../domain/plus/entitlements';
 import type { CraftExcerpt } from '../domain/plus/craft';
@@ -36,14 +37,14 @@ type MapNavigation = { visit: MapVisit; history: MapVisit[] };
 const noSuggestions: readonly Suggestion[] = [];
 
 type StudioProps = {
-  writer: GardenV3Writer; initialDestination?: PlusGuideDestination; canArrange: () => boolean; canSuggest: () => boolean;
+  writer: GardenV3Writer; initialDestination?: PlusGuideDestination; startInMindMap?: boolean; canArrange: () => boolean; canSuggest: () => boolean;
   onRead: (id: string, onReturn?: () => void, backLabel?: string) => void; onWrite: (centerId?: string) => void;
   onAtelier?: () => void; onAtelierFromMemo?: (id: string, materials?: string[], excerpts?: CraftExcerpt[]) => void; onCollection?: (from: 'more' | 'records') => void;
   materials?: StudioMaterials;
   onData: () => void; onPurchase?: () => void; onManualMap: () => void; onMapImmersiveChange?: (active: boolean) => void;
 };
 
-export function PlusStudio({ writer, initialDestination, canArrange, canSuggest, onRead, onWrite, onAtelier, onAtelierFromMemo, onCollection, materials, onData, onPurchase,
+export function PlusStudio({ writer, initialDestination, startInMindMap, canArrange, canSuggest, onRead, onWrite, onAtelier, onAtelierFromMemo, onCollection, materials, onData, onPurchase,
   onManualMap, onMapImmersiveChange }: StudioProps) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const { height } = useWindowDimensions();
@@ -121,14 +122,14 @@ export function PlusStudio({ writer, initialDestination, canArrange, canSuggest,
     }
   }
 
-  function focusMap(id: string) {
+  function focusMap(id: string, selectId = id) {
     setPreview(undefined);
     setNavigation((before) => {
       const origin = index.byId.get(before.visit.centerId) ?? first;
       const history = origin && id !== origin.id ? [...before.history.slice(-30), {
         centerId: origin.id, selectedId: index.byId.has(before.visit.selectedId) ? before.visit.selectedId : origin.id,
       }] : before.history;
-      return { visit: { centerId: id, selectedId: id }, history };
+      return { visit: { centerId: id, selectedId: selectId }, history };
     });
   }
 
@@ -203,7 +204,8 @@ export function PlusStudio({ writer, initialDestination, canArrange, canSuggest,
         hints={preview?.kind === 'suggestions' && focusId === center.id ? state.suggestions : noSuggestions}
         preview={preview && { kind: preview.kind, label: notice ?? (preview.kind === 'suggestions' ? '候補のつながり' : '記録から開いたつながり'),
           emphasisId: preview.emphasisId, onClose: closePreview }}
-        immersive={immersive} initialAtlas={initialDestination === 'map'} onImmersive={setImmersive} editRequest={editRequest} canArrange={canArrange()}
+        immersive={immersive} initialAtlas={initialDestination === 'map' && !startInMindMap} startExpanded={startInMindMap}
+        onImmersive={setImmersive} editRequest={editRequest} canArrange={canArrange()}
         placement={!preview ? store.studioArrangements?.find((item) => item.centerId === center.id)?.placements : undefined}
         onSavePlacement={async (id, next, expected) => {
           const result = await writer.run(requirePlusAccess(saveStudioArrangement(id, next, expected, createId()), canArrange));
@@ -212,7 +214,10 @@ export function PlusStudio({ writer, initialDestination, canArrange, canSuggest,
         back={!preview && previous ? { title: toSeedSnippet(previous.seed, 50), onPress: () => restoreVisit(previous.position) } : undefined}
         onSearch={(onReturn) => { returnFromPick.current = onReturn; setPick('map'); }} onGuide={openGuide} onSettings={(patch) => void changeMap(patch)}
         onSelect={selectOnMap} onFocus={focusMap} onRead={onRead} onAI={openAi} onReview={(item) => { setNotice(undefined); setReview(item); }}
-        onWrite={onWrite} onAtelier={onAtelierFromMemo} materials={materials} />
+        onWrite={onWrite} onConnect={async (from, to, reason) => {
+          const saved = await writer.run(withCoreCommand(connectSeeds({ commandId: createId(), a: from, b: to, note: reason, now: new Date().toISOString() })));
+          return saved.ok ? undefined : 'つながりを保存できませんでした。もう一度お試しください。';
+        }} onAtelier={onAtelierFromMemo} materials={materials} />
     </View>
     <View style={[studioStyles.root, (tab !== 'ai' || pick || review || guide) && styles.hidden]}>
       {canSuggest() ? <StudioInsights onCraft={craftPair} focus={focus} state={state} notice={notice} pending={pending} skipped={skipped}

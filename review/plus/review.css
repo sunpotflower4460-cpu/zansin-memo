@@ -43,6 +43,8 @@ h1 { margin-block: 17px 24px; font-size: clamp(37px, 5.1vw, 69px); letter-spacin
 .button { display: inline-flex; gap: .9em; align-items: center; justify-content: center; min-height: 50px; border-radius: 11px; padding: .65em 1.2em; font-weight: 700; }
 .primary { background: var(--green); color: #fffdf5; }
 .primary:hover { background: #173c2c; text-decoration: none; }
+.secondary { color: var(--green); border: 1px solid var(--rule); background: var(--surface); }
+.feature-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .button span { font-size: 18px; line-height: 1; }
 .demo-note { margin-top: 12px; color: var(--muted); font-size: 13px; }
 .hero-stage { grid-area: screens; isolation: isolate; position: relative; display: flex; align-items: center; min-height: 490px; overflow: hidden; border-radius: 28px;

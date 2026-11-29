@@ -54,8 +54,8 @@ function useEntitlementClock(evidence?: VerifiedEntitlement) {
   }, [evidence, tick]);
 }
 
-function PreviewGarden({ writer, onClose, sample, initialCraft }: {
-  writer: GardenV3Writer; onClose?: () => void; sample?: PlusGuideDestination; initialCraft?: CraftStart;
+function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap }: {
+  writer: GardenV3Writer; onClose?: () => void; sample?: PlusGuideDestination; initialCraft?: CraftStart; startInMindMap?: boolean;
 }) {
   const comparison = Boolean(onClose);
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
@@ -211,7 +211,7 @@ function PreviewGarden({ writer, onClose, sample, initialCraft }: {
         <PlusComparisonMap store={store} />
       </> : comparison ? <>
         <View style={[plusStyles.full, manualMap && { display: 'none' }]}>
-          <PlusStudio writer={writer} initialDestination={sample} canArrange={canArrange} canSuggest={canRequest} onRead={openReading}
+          <PlusStudio writer={writer} initialDestination={sample} startInMindMap={startInMindMap} canArrange={canArrange} canSuggest={canRequest} onRead={openReading}
             onWrite={(centerId) => setCapture({ centerId })} onAtelier={enabled.atelier ? () => setAtelierList(true) : undefined}
             onAtelierFromMemo={enabled.atelier && rights.atelierAdvanced ? (id, seedIds = [id], excerpts) => setCraft({ seedIds, excerpts }) : undefined} materials={materials}
             onCollection={enabled.collection ? (from) => setCollection({ backLabel: from === 'records' ? '記録に戻る' : 'その他に戻る' }) : undefined}
@@ -286,7 +286,7 @@ function PreviewGarden({ writer, onClose, sample, initialCraft }: {
   </View>;
 }
 
-export function PlusPreview({ onClose, sample }: { onClose?: () => void; sample?: PlusGuideDestination } = {}) {
+export function PlusPreview({ onClose, sample, startInMindMap }: { onClose?: () => void; sample?: PlusGuideDestination; startInMindMap?: boolean } = {}) {
   const [example] = React.useState(() => sample ? createPlusReviewWriter(sample) : undefined);
   const [storedWriter, setWriter] = React.useState<GardenV3Writer>();
   const writer = example?.writer ?? storedWriter;
@@ -330,7 +330,7 @@ export function PlusPreview({ onClose, sample }: { onClose?: () => void; sample?
       ) : !onClose && <Text style={plusStyles.meta}>Kizashi Plus 開発プレビュー · 例のデータ</Text>}
       {tabOnly && writer && <Text style={plusStyles.meta}>例の庭はこのタブを開いている間だけ使えます。</Text>}
     </View>}
-    {writer ? <PreviewGarden writer={writer} onClose={onClose} sample={sample} initialCraft={example?.craft} /> : <View style={plusStyles.page}>
+    {writer ? <PreviewGarden writer={writer} onClose={onClose} sample={sample} initialCraft={example?.craft} startInMindMap={startInMindMap} /> : <View style={plusStyles.page}>
       {failure ? <><Text accessibilityRole="alert" style={plusStyles.alert}>{failure === 'busy'
         ? '別のタブで例の庭が開いています。そのタブを閉じてから、ここで読み込めます。'
         : '例の庭の保存データを読み込めませんでした。'}</Text>

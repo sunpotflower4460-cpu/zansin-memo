@@ -28,21 +28,21 @@ const gutter = 28;
 
 type OpenGroup = (group: AtlasGroup, onReturn: () => void) => void;
 
-function BranchNode({ group, index, atlas, onOpen }: { group: AtlasGroup; index: MapIndex; atlas: Atlas; onOpen: OpenGroup }) {
+function BranchNode({ group, index, atlas, note, onOpen }: { group: AtlasGroup; index: MapIndex; atlas?: Atlas; note: boolean; onOpen: OpenGroup }) {
   const control = React.useRef<View>(null);
   const tone = tones[group.kind];
-  const route = group.furthestId ? studioRoute(atlas, group.furthestId) : [];
+  const route = atlas && group.furthestId ? studioRoute(atlas, group.furthestId) : [];
   const noteTitle = (id: string) => toSeedSnippet(index.byId.get(id)!, 17);
   const path = route.length > 4 ? [noteTitle(route[2]), '…', noteTitle(route.at(-1)!)] : route.slice(2).map(noteTitle);
   const preview = path.length ? path.join(' → ') : studioGroupPreview(index, group.seedIds, group.title);
-  return <Pressable ref={control} accessibilityRole="button" accessibilityLabel={`「${group.title}」のまとまりを開く`}
-    accessibilityHint={[`${group.seedIds.length}件`, tone.detail, preview].filter(Boolean).join('。')}
+  return <Pressable ref={control} accessibilityRole="button" accessibilityLabel={note ? `「${group.title}」を地図に表示` : `「${group.title}」のまとまりを開く`}
+    accessibilityHint={note ? undefined : [`${group.seedIds.length}件`, tone.detail, preview].filter(Boolean).join('。')}
     onPress={() => onOpen(group, () => focusControl(control.current))}
     style={({ pressed }) => [styles.branch, { backgroundColor: tone.fill, borderColor: tone.border }, pressed && studioStyles.quiet]}>
     <View style={styles.branchTop} aria-hidden>
       <Ionicons name={tone.icon} size={17} color={tone.ink} />
       <View style={studioStyles.grow} />
-      <Text style={[styles.branchCount, { color: tone.ink }]}>{group.seedIds.length}件</Text>
+      {!note && <Text style={[styles.branchCount, { color: tone.ink }]}>{group.seedIds.length}件</Text>}
       <Ionicons name="chevron-forward" size={13} color={tone.ink} />
     </View>
     <Text numberOfLines={2} style={styles.branchTitle}>{group.title}</Text>
@@ -50,12 +50,13 @@ function BranchNode({ group, index, atlas, onOpen }: { group: AtlasGroup; index:
   </Pressable>;
 }
 
-export function StudioAtlasMindMap({ index, centerId, atlas, limit, onOpen, onSearch }: {
-  index: MapIndex; centerId: string; atlas: Atlas; limit: number; onOpen: OpenGroup; onSearch: (onReturn: () => void) => void;
+export function StudioAtlasMindMap({ index, centerId, atlas, groups, limit, notes = false, count, countLabel = '中心からたどれるメモ', onOpen, onSearch }: {
+  index: MapIndex; centerId: string; atlas?: Atlas; groups: readonly AtlasGroup[]; limit: number; notes?: boolean;
+  count: number; countLabel?: string; onOpen: OpenGroup; onSearch: (onReturn: () => void) => void;
 }) {
   const { width, fontScale } = useWindowDimensions();
   const search = React.useRef<View>(null);
-  const entries = atlas.nearby.slice(0, limit);
+  const entries = groups.slice(0, limit);
   const single = entries.length === 1;
   const paired = !single && width >= 310 && fontScale <= 1.25;
   const levels = paired ? entries.filter((_, i) => i % 2 === 0).map((entry, i) => [entry, entries[i * 2 + 1]] as const)
@@ -63,10 +64,10 @@ export function StudioAtlasMindMap({ index, centerId, atlas, limit, onOpen, onSe
   return <View style={styles.map}>
     <View style={styles.mapTools}>
       <View style={studioStyles.grow}>
-        <Text style={styles.mapLabel}>中心からたどれるメモ</Text>
-        <Text style={styles.mapCount}>{atlas.depth.size - 1}件</Text>
+        <Text style={styles.mapLabel}>{countLabel}</Text>
+        <Text style={styles.mapCount}>{count}件</Text>
       </View>
-      <IconButton label="全体図からメモを探す" icon="search-outline" focusRef={search}
+      <IconButton label={atlas ? '全体図からメモを探す' : '枝の中からメモを探す'} icon="search-outline" focusRef={search}
         onPress={() => onSearch(() => focusControl(search.current))} />
     </View>
     <View style={styles.canvas}>
@@ -86,7 +87,7 @@ export function StudioAtlasMindMap({ index, centerId, atlas, limit, onOpen, onSe
             <View aria-hidden pointerEvents="none" style={[styles.lead, !paired && !single && styles.sideLead]}><View style={styles.stem} /></View>
             <View style={[styles.level, single && styles.singleLevel]}>
               {paired && <View style={styles.branchSlot}>
-                <BranchNode group={left} index={index} atlas={atlas} onOpen={onOpen} />
+                <BranchNode group={left} index={index} atlas={atlas} note={notes} onOpen={onOpen} />
               </View>}
               {track && <View testID="studio-atlas-track" pointerEvents="none" aria-hidden style={track}>
                 <View style={[styles.trunk, !paired && styles.sideTrunk, last && styles.lastTrunk]} />
@@ -97,13 +98,13 @@ export function StudioAtlasMindMap({ index, centerId, atlas, limit, onOpen, onSe
                 </Svg>
               </View>}
               <View style={styles.branchSlot}>
-                {farNode && <BranchNode group={farNode} index={index} atlas={atlas} onOpen={onOpen} />}
+                {farNode && <BranchNode group={farNode} index={index} atlas={atlas} note={notes} onOpen={onOpen} />}
               </View>
             </View>
           </View>;
         })}
       </View>
-      {!entries.length && <Text style={styles.empty}>メモをつなぐと、中心から枝が伸びます。</Text>}
+      {!entries.length && <Text style={styles.empty}>{atlas ? 'メモをつなぐと、中心から枝が伸びます。' : 'この範囲のメモは地図に表示されています。'}</Text>}
     </View>
   </View>;
 }
