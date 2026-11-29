@@ -3,6 +3,7 @@ import { extractKeywords } from '../../utils/links';
 import { normalizeSearchText, toSeedSnippet } from '../../utils/seedText';
 import type { MapIndex } from './map';
 import { constellationGroups, type ConstellationGroup } from './studioGraph';
+import type { RadialNeighborhood } from './studioGraph';
 
 function seedTags(tags: string[]) {
   const labels = new Map(tags.map((tag) => [normalizeSearchText(tag.trim()), tag.trim()]));
@@ -71,6 +72,8 @@ export type AtlasGroup = {
   furthestId?: string;
 };
 
+export type RadialGroup = AtlasGroup & { anchorId: string };
+
 function groupBySharedLabel(kind: 'category' | 'word', labelsByNote: Map<string, Map<string, string>>) {
   const counts = new Map<string, number>();
   const groups = new Map<string, AtlasGroup>();
@@ -112,6 +115,20 @@ function groupDirectNotes(index: MapIndex, ids: string[], center: string, edgeNo
     items.sort((a, b) => b.seedIds.length - a.seedIds.length || a.title.localeCompare(b.title, 'ja')));
   if (loose.length) groups.push({ id: 'direct', title: '直接つながるメモ', kind: 'direct', seedIds: loose });
   return groups;
+}
+
+export function radialGroups(index: MapIndex, center: string, neighborhood: RadialNeighborhood): RadialGroup[] {
+  const notes = new Map(index.edges.flatMap((edge) => edge.note?.trim() ? [[edge.id, edge.note.trim()] as const] : []));
+  const direct = groupDirectNotes(index, neighborhood.direct, center, notes).map((group) => ({ ...group, anchorId: center }));
+  const branches = new Map<string, RadialGroup>();
+  for (const { id, via } of neighborhood.second) {
+    if (!via) continue;
+    const group = branches.get(via) ?? { id: `branch:${via}`, title: toSeedSnippet(index.byId.get(via)!, 56),
+      kind: 'branch', seedIds: [], anchorId: via };
+    group.seedIds.push(id);
+    branches.set(via, group);
+  }
+  return [...branches.values(), ...direct];
 }
 
 export function studioAtlas(index: MapIndex, center: string) {

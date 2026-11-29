@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="きざしPlusの全体図、星座、つなぐ、アトリエ、作品集を例のメモで試せる紹介ページです。">
+  <title>きざしPlusの紹介と体験</title>
+  <link rel="icon" href="./media/icon.png">
+  <link rel="stylesheet" href="./review.css">
+  <script src="./review.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">本文へ移動</a>
+  <header class="wrap masthead">
+    <a class="brand" href="#top">
+      <img src="./media/icon.png" width="36" height="36" alt="">
+      <span>きざし<span class="brand-plus">Plus</span></span>
+    </a>
+    <nav aria-label="ページ内の移動">
+      <a href="#map-samples">地図の例</a>
+      <a href="#features">機能</a>
+      <a href="#status">確認状況</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="status-dot"></span>ブラウザ体験</p>
+        <h1 id="hero-title">メモを見渡し、<br>一枚の作品に。</h1>
+        <p class="intro">つながりをたどり、気になる一節を組み合わせる。きざしPlusの今の画面を、例のメモで試せます。</p>
+        <a class="button primary" href="#map-samples">地図の例を見比べる</a>
+        <p class="demo-note">体験中の変更は、ページを開いている間だけ有効です。</p>
+      </div>
+      <div class="hero-stage" aria-label="マインドマップと作業台の画面">
+        <img class="hero-map" src="./media/mindmap.webp" width="390" height="740" alt="雨の日の音の枝を開いたマインドマップ。中心と他の枝を見ながら写真のメモへ線をたどれる">
+        <img class="hero-atelier" src="./media/atelier.webp" width="390" height="740" alt="アイデアの作業台。色の違う素材カードと、案の流れが見える">
+      </div>
+      <div class="glance" aria-label="提供と確認の状況">
+        <div><span class="glance-name">ブラウザ</span><strong>例の庭を体験できます</strong></div>
+        <div><span class="glance-name">iPhone実機</span><strong>動作の確認待ち</strong></div>
+        <div><span class="glance-name">料金・AI利用枠</span><strong>未定</strong></div>
+      </div>
+    </section>
+    <section class="wrap map-samples" id="map-samples" aria-labelledby="map-sample-title">
+      <h2 id="map-sample-title">マインドマップのサンプル</h2>
+      <div class="sample-grid">
+        <a class="sample-card" href="./try/?plus=map&amp;view=mindmap&amp;pattern=spread" aria-label="中心から広がる例を開く">
+          <div class="sample-copy"><div><h3>中心から広がる</h3><p>ベランダ菜園</p></div><span aria-hidden="true">↗</span></div>
+          <img src="./media/sample-spread.webp" width="366" height="370" alt="ベランダ菜園から日当たり・鉢・水やり・野菜へ四方に線が伸びる" loading="lazy">
+        </a>
+        <a class="sample-card" href="./try/?plus=map&amp;view=mindmap&amp;pattern=paths" aria-label="枝の先へ伸びる例を開く">
+          <div class="sample-copy"><div><h3>枝の先へ伸びる</h3><p>旅のしおり</p></div><span aria-hidden="true">↗</span></div>
+          <img src="./media/sample-paths.webp" width="366" height="370" alt="旅のしおりから、朝の散歩を経て港の写真へ、町の市場を経ておみやげへ線が続く" loading="lazy">
+        </a>
+        <a class="sample-card" href="./try/?plus=map&amp;view=mindmap&amp;pattern=linked" aria-label="枝どうしがつながる例を開く">
+          <div class="sample-copy"><div><h3>枝どうしがつながる</h3><p>読書会の準備</p></div><span aria-hidden="true">↗</span></div>
+          <img src="./media/sample-linked.webp" width="366" height="370" alt="読書会の準備から伸びる、読む本と好きな一節の枝の間にも線がある" loading="lazy">
+        </a>
+        <a class="sample-card" href="./try/?plus=map&amp;view=mindmap&amp;pattern=groups" aria-label="まとまりで見渡す例を開く">
+          <div class="sample-copy"><div><h3>まとまりで見渡す</h3><p>文化祭の準備</p></div><span aria-hidden="true">↗</span></div>
+          <img src="./media/sample-groups.webp" width="366" height="370" alt="文化祭の準備のメモの一部を表示し、続きは件数つきの枝から開ける" loading="lazy">
+        </a>
+      </div>
+    </section>
+    <section class="wrap features" id="features" aria-labelledby="feature-title">
+      <h2 id="feature-title">画面を選んで試す</h2>
+      <nav class="feature-tabs" aria-label="Plusの機能">
+        <a href="#feature-map" id="tab-map">マインドマップ</a>
+        <a href="#feature-stars" id="tab-stars">星座</a>
+        <a href="#feature-connect" id="tab-connect">つなぐ</a>
+        <a href="#feature-atelier" id="tab-atelier">アトリエ</a>
+        <a href="#feature-works" id="tab-works">作品集</a>
+      </nav>
+      <article class="feature-panel map" id="feature-map" data-panel>
+        <div class="feature-copy">
+          <p class="feature-kicker">マインドマップ</p>
+          <h3>遠くのメモまで<br>つながりをたどる</h3>
+          <p>「雨の日の音」を選び、「枝 +1」を押すと、その先が同じ地図に開きます。全体図の「一覧」でも枝を開閉できます。</p>
+          <div class="feature-actions">
+            <a class="button primary" href="./try/?plus=map&amp;view=mindmap">マインドマップを開く <span aria-hidden="true">↗</span></a>
+            <a class="button secondary" href="./try/?plus=map">全体図を開く</a>
+          </div>
+        </div>
+        <div class="screen"><img src="./media/map.webp" alt="全体図の一覧。雨の日の音の枝を開くと、写真と便りのメモがたどる順に並ぶ" width="390" height="740"></div>
+      </article>
+      <article class="feature-panel stars" id="feature-stars" data-panel>
+        <div class="feature-copy">
+          <p class="feature-kicker">星座</p>
+          <h3>話題から<br>メモを見つける</h3>
+          <p>「街歩き」などの話題ごとに、メモの題名と一節が並びます。気になる星座を開いて、なぜ集まったのかを読みながら探せます。</p>
+          <a class="button primary" href="./try/?plus=stars">星座を開く <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="screen"><img src="./media/stars.webp" alt="話題の星座に、街歩きや散歩のメモが理由とともに並ぶ" width="390" height="740" loading="lazy"></div>
+      </article>
+      <article class="feature-panel connect" id="feature-connect" data-panel>
+        <div class="feature-copy">
+          <p class="feature-kicker">つなぐ</p>
+          <h3>二つのメモの<br>接点を見つける</h3>
+          <p>「写真を一枚選んで書く」なら、記録したい一節と、写真を撮っている一節を読み比べられます。自分の理由を添えてつなぐか、一節を作業台へ渡せます。</p>
+          <a class="button primary" href="./try/?plus=connect">つながりの候補を見る <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="screen"><img src="./media/connect.webp" alt="つながりの候補で、目的と手がかりの一節を横に並べて読む" width="390" height="740" loading="lazy"></div>
+      </article>
+      <article class="feature-panel atelier" id="feature-atelier" data-panel>
+        <div class="feature-copy">
+          <p class="feature-kicker">アトリエ</p>
+          <h3>一節を組み合わせ、<br>別案を引く</h3>
+          <p>色の違うカードに一節を置くと、体験・実験・便りの案が出ます。「別案」では、同じ素材からひと工夫を引き、元の案と見比べられます。</p>
+          <a class="button primary" href="./try/?plus=atelier">素材入りの作業台を開く <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="screen"><img src="./media/atelier.webp" alt="素材カードを二枚置いた作業台。案の手順と別案へのボタンが見える" width="390" height="740" loading="lazy"></div>
+      </article>
+      <article class="feature-panel works" id="feature-works" data-panel>
+        <div class="feature-copy">
+          <p class="feature-kicker">作品集</p>
+          <h3>選んだ案を、<br>一枚の紙面に残す</h3>
+          <p>例の作品は、散歩のメモと写真の記録から作った日記です。「使った素材」を開くと、どんな一節から生まれたのかを振り返れます。</p>
+          <a class="button primary" href="./try/?plus=works">作品の見本を開く <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="screen"><img src="./media/works.webp" alt="一枚から始まる日記の作品と、使った素材を開くボタン" width="390" height="740" loading="lazy"></div>
+      </article>
+    </section>
+    <section class="wrap status" id="status" aria-labelledby="status-title">
+      <h2 id="status-title">いまの確認状況</h2>
+      <dl>
+        <div><dt>ブラウザで試せる</dt><dd>全体図、星座、つながりの候補、作業台とレシピの別案、作品の見本。</dd></div>
+        <div><dt>iPhone実機で確認予定</dt><dd>画面表示、VoiceOver、Apple Intelligenceで意味を照合したり別案を引いたりする動作。</dd></div>
+        <div><dt>販売条件は未定</dt><dd>Plusの料金と、プランごとのAI利用範囲・生成回数。</dd></div>
+      </dl>
+    </section>
+  </main>
+  <footer class="wrap footer">
+    <a class="brand" href="#top"><img src="./media/icon.png" width="27" height="27" alt="">きざしPlus</a>
+    <a href="#top">ページ上部へ ↑</a>
+  </footer>
+</body>
+</html>

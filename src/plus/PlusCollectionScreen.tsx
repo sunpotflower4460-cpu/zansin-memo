@@ -23,15 +23,18 @@ import type { GeneratedWorkFile } from './workFileTypes';
 const now = () => new Date().toISOString();
 const missingWork = '開いていた作品の版を確認できません';
 
-export function PlusCollectionScreen({ writer, source, onBack, canCompose, canComposeNow, comparison, backLabel, onStartDraft }: {
-  writer: GardenV3Writer; source?: AtelierRevision; onBack: () => void; canCompose: boolean; canComposeNow: () => boolean;
+export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, canCompose, canComposeNow, comparison, backLabel, onStartDraft }: {
+  writer: GardenV3Writer; source?: AtelierRevision; initialWorkId?: string; onBack: () => void; canCompose: boolean; canComposeNow: () => boolean;
   comparison?: boolean; backLabel?: string; onStartDraft?: () => void;
 }) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const [composing, setComposing] = React.useState(source);
   const [choosing, setChoosing] = React.useState(false);
   const [reordering, setReordering] = React.useState(false);
-  const [selected, setSelected] = React.useState<CollectionReturnContext>();
+  const [selected, setSelected] = React.useState<CollectionReturnContext | undefined>(() => {
+    const work = initialWorkId && store.collectionRevisions.find(({ id }) => id === initialWorkId);
+    return work ? { collectionItemId: work.itemId, collectionRevisionId: work.id, scrollOffset: 0 } : undefined;
+  });
   const [notice, setNotice] = React.useState('');
   const context = selected && getWorkOnReturn(store, selected);
   const lostVersion = Boolean(selected && !context);

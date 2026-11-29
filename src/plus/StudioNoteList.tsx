@@ -32,14 +32,15 @@ function ResultOriginal({ seed, onRead }: { seed: Seed; onRead: ReadResult }) {
   </Pressable>;
 }
 
-export function StudioNoteList({ index, selected, onPick, scope, details, hint, centersOnPick, onRead, recent, mapLabel }: {
+export function StudioNoteList({ index, selected, onPick, scope, details, hint, centersOnPick, onRead, recent, mapLabel, browse }: {
   index: MapIndex; selected: string; onPick: (id: string) => void; scope?: readonly string[];
   details?: ReadonlyMap<string, string>; hint?: string; centersOnPick?: (id: string) => boolean; onRead?: ReadResult; mapLabel?: string;
-  recent?: readonly { seed: Seed; onPress: () => void }[];
+  recent?: readonly { seed: Seed; onPress: () => void }[]; browse?: React.ReactNode;
 }) {
   const [term, setTerm] = React.useState('');
   const [page, setPage] = React.useState(0);
   const query = normalizeSearchText(term.trim());
+  const browsing = !!browse && !query;
   const highlightMatches = Boolean(onRead || mapLabel);
   const candidates = React.useMemo(() => (scope ? scope.flatMap((id) => index.byId.get(id) ?? []) : index.live)
     .map((seed) => ({ seed, text: searchableText(seed) })), [index, scope]);
@@ -71,8 +72,9 @@ export function StudioNoteList({ index, selected, onPick, scope, details, hint, 
       </View>
     </View>}
     {highlightMatches && !!query && list.length > 0 && <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>{list.length}件の検索結果</Text>}
-    {!list.length && <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>一致するメモがありません。</Text>}
-    {list.slice(shown * pageSize, (shown + 1) * pageSize).map(({ seed }) => {
+    {browse && <View style={!browsing && styles.hidden}>{browse}</View>}
+    {!browsing && !list.length && <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>一致するメモがありません。</Text>}
+    {!browsing && list.slice(shown * pageSize, (shown + 1) * pageSize).map(({ seed }) => {
       const title = toSeedSnippet(seed, 55);
       const detail = details?.get(seed.id);
       const excerpt = highlightMatches && query ? buildMatchExcerpt(seed, query) : undefined;
@@ -101,7 +103,7 @@ export function StudioNoteList({ index, selected, onPick, scope, details, hint, 
         {onRead && <ResultOriginal seed={seed} onRead={onRead} />}
       </View>;
     })}
-    {list.length > pageSize && <View style={studioStyles.wrap}>
+    {!browsing && list.length > pageSize && <View style={studioStyles.wrap}>
       <IconButton label="前のメモ" icon="chevron-back" disabled={shown === 0} onPress={() => setPage(shown - 1)} />
       <Text style={studioStyles.muted}>{shown * pageSize + 1}〜{Math.min((shown + 1) * pageSize, list.length)} / {list.length}件</Text>
       <IconButton label="次のメモ" icon="chevron-forward" disabled={(shown + 1) * pageSize >= list.length} onPress={() => setPage(shown + 1)} />
@@ -111,6 +113,7 @@ export function StudioNoteList({ index, selected, onPick, scope, details, hint, 
 
 const styles = StyleSheet.create({
   list: { gap: 7 },
+  hidden: { display: 'none' },
   searchRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   recent: { gap: 4, paddingVertical: 4 },
   subtitle: { color: studioColors.muted, fontSize: 13, fontWeight: '700' },

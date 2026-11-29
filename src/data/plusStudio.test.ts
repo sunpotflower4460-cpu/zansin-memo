@@ -4,11 +4,12 @@ import { buildSeed } from '../domain/gardenCommands';
 import { insightMaterials, rankInsights, settleInsight, shortlistInsights } from '../domain/plus/insights';
 import { indexMap } from '../domain/plus/map';
 import { adjacentMonth, monthDays, recordDays, saveReflection, saveStudioArrangement, saveStudioPreferences } from '../domain/plus/studio';
-import { canPlaceStudioNode, constellationFigure, constellationGroups, placeStudioNodes, radialGraph, studioMapLabel } from '../domain/plus/studioGraph';
+import { canPlaceStudioNode, constellationFigure, constellationGroups, placeStudioNodes, radialBranch, radialGraph, radialNeighbors, studioMapLabel } from '../domain/plus/studioGraph';
 import { buildPlusTextExport } from '../utils/plusExport';
 import { connectionId, makeConnection } from './gardenModel';
 import { emptyStoreV3, parseStoreV3, serializeStoreV3 } from './gardenV3Model';
 import { buildStudioExample } from './plusExample';
+import { buildPlusMapExample } from './plusMapExample';
 
 const today = '2026-11-28T03:00:00.000Z';
 
@@ -195,6 +196,29 @@ test('a small radial map reveals an omitted second-hop note beside its actual in
   }
 });
 
+test('opening a branch uses its real links when the broad view reaches a note by a different branch', () => {
+  const seeds = ['center', 'rain', 'park', 'photo', 'letter', 'tree', 'bridge']
+    .map((id) => buildSeed(id, { body: id }, today));
+  const edges = [[0, 1], [0, 2], [1, 3], [1, 4], [2, 3], [2, 5], [2, 6]]
+    .map(([a, b]) => makeConnection(seeds[a].id, seeds[b].id, 'manual', today));
+  const index = indexMap(seeds, edges);
+  const neighborhood = radialNeighbors(index, seeds[0]);
+  assert.equal(neighborhood.second.find(({ id }) => id === 'photo')?.via, 'park');
+  const second = radialBranch(index, 'center', 'rain');
+  assert.deepEqual(second, [{ id: 'photo', via: 'rain' }, { id: 'letter', via: 'rain' }]);
+  assert.deepEqual(radialBranch(index, 'center', 'photo'), []);
+  const frame = { width: 294, height: 218 };
+  const graph = radialGraph(index, seeds[0], frame, [], true, undefined, 'letter', { ...neighborhood, second }, { branchId: 'rain' });
+  assert.ok(graph.nodes.some(({ seed, via }) => seed.id === 'letter' && via === 'rain'));
+  assert.ok(graph.nodes.some(({ seed }) => seed.id === 'park'));
+  assert.equal(graph.hidden, 1);
+  assert.ok(graph.lines.some(({ id }) => id === connectionId('rain', 'letter')));
+  assert.ok(!graph.lines.some(({ id }) => id === connectionId('center', 'letter')));
+  const shared = radialGraph(index, seeds[0], frame, [], true, undefined, 'photo', { ...neighborhood, second }, { branchId: 'rain' });
+  assert.ok(shared.lines.some(({ id }) => id === connectionId('rain', 'photo')));
+  assert.ok(shared.lines.some(({ id }) => id === connectionId('park', 'photo')));
+});
+
 test('short Japanese card titles split near a particle when the final line would be cramped', () => {
   assert.equal(studioMapLabel('写真を一枚選ぶ', 6), '写真を\n一枚選ぶ');
   assert.equal(studioMapLabel('写真を一枚選ぶ', 7), '写真を一枚選ぶ');
@@ -202,6 +226,23 @@ test('short Japanese card titles split near a particle when the final line would
   assert.equal(studioMapLabel('New ideas', 5), 'New ideas');
   assert.equal(studioMapLabel('写真の記録🌱', 4), '写真の記録🌱');
   assert.equal(studioMapLabel('とても長い題名のメモ', 3), 'とても長い題名のメモ');
+});
+
+test('a saved link between neighboring cards stays on the same side of a small mind map', () => {
+  const { seeds, connections } = buildPlusMapExample('linked');
+  const index = indexMap(seeds, connections);
+  for (const width of [296, 366, 700]) {
+    const graph = radialGraph(index, seeds[0], { width, height: 218 }, [], true);
+    const nodes = new Map(graph.nodes.map((node) => [node.seed.id, node]));
+    const first = nodes.get(seeds[1].id)!;
+    const second = nodes.get(seeds[2].id)!;
+    const center = nodes.get(seeds[0].id)!;
+    assert.equal(graph.hidden, 0);
+    assert.ok(first.x + first.width / 2 < center.x - center.width / 2);
+    assert.equal(first.x, second.x);
+    assert.ok(second.y - first.y > (first.height + second.height) / 2);
+    assert.ok(graph.lines.some(({ id, suggested }) => id === connectionId(first.seed.id, second.seed.id) && !suggested));
+  }
 });
 
 test('Studio preferences and reflections round-trip without requiring new fields in old gardens', () => {
