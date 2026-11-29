@@ -99,7 +99,21 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     const openExample = (feature) => page.goto(new URL(`?plus=${feature}`, comparisonUrl).href);
     await openExample('map');
     await heading('庭の全体図').waitFor();
+    const overview = page.getByTestId('studio-atlas-overview');
+    await overview.getByText('64件', { exact: true }).waitFor();
     await button('「雨の日の音」のまとまりを開く').waitFor();
+    await button('一覧').click();
+    const listSearch = page.getByTestId('studio-atlas-note-list').getByLabel('地図のメモを探す');
+    await listSearch.fill('音をまねる遊び');
+    await button('音をまねる遊び、つながり1件').waitFor();
+    await button('枝をたどる').click();
+    await page.getByTestId('studio-atlas-branches').getByText('雨の日の音', { exact: true }).waitFor();
+    await button('一覧').click();
+    assert.equal(await listSearch.inputValue(), '音をまねる遊び');
+    await button('音をまねる遊び、つながり1件').click();
+    await page.getByText('別のまとまりのメモ', { exact: true }).waitFor();
+    await button('一望').click();
+    await overview.getByText('64件', { exact: true }).waitFor();
     await openExample('map&view=mindmap');
     await page.getByTestId('studio-map-folded-branch').waitFor();
     await page.getByTestId('studio-map-node-example-2').waitFor();
@@ -175,7 +189,7 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
       assert.equal(embedded, 'loaded', 'packaged icons render even when their HTTP font file cannot load');
       await mobile.close();
     }
-    console.log('PASS production exclusion, Plus switch, guide focus, isolated review examples, and four switchable map patterns');
+    console.log('PASS production exclusion, Plus switch, isolated examples, overview modes, and four map patterns');
   } finally {
     await browser.close();
   }

@@ -7,11 +7,18 @@ import { studioAtlas, studioGroupPreview, studioRoute, type AtlasGroup } from '.
 import { buildMatchExcerpt, toSeedSnippet } from '../utils/seedText';
 import { focusControl } from './PlusUI';
 import { StudioAtlasMindMap } from './StudioAtlasMindMap';
+import { atlasOverviewBatch, StudioAtlasOverview } from './StudioAtlasOverview';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
 import { StudioNoteList } from './StudioNoteList';
-import { StudioAction, studioColors, studioStyles } from './StudioUI';
+import { StudioAction, StudioSegments, studioColors, studioStyles } from './StudioUI';
 
 const batch = 6;
+export type StudioAtlasView = 'overview' | 'branches' | 'list';
+const views = [
+  { id: 'overview', label: '一望', icon: 'map-outline' },
+  { id: 'branches', label: '枝をたどる', icon: 'git-branch-outline' },
+  { id: 'list', label: '一覧', icon: 'list-outline' },
+] as const;
 type ScrollReturn = { y: number; focus?: () => void };
 
 function GroupRow({ group, index, onPress }: {
@@ -57,15 +64,18 @@ function RouteStep({ id, title, reason, first, last, onRead }: {
   </View>;
 }
 
-export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
-  index: MapIndex; centerId: string; onFocus: (id: string) => void; onRead: ReadFromAtlas; materials?: StudioMaterials;
+export function StudioAtlas({ index, centerId, view, onView, onFocus, onRead, materials }: {
+  index: MapIndex; centerId: string; view: StudioAtlasView; onView: (view: StudioAtlasView) => void;
+  onFocus: (id: string) => void; onRead: ReadFromAtlas; materials?: StudioMaterials;
 }) {
   const atlas = React.useMemo(() => studioAtlas(index, centerId), [index, centerId]);
   const [scope, setScope] = React.useState<'all' | 'apart' | AtlasGroup>();
   const [picked, setPicked] = React.useState<string>();
+  const [overviewLimit, setOverviewLimit] = React.useState(atlasOverviewBatch);
   const [limit, setLimit] = React.useState(batch);
   const [apartLimit, setApartLimit] = React.useState(batch);
   const [routeLimit, setRouteLimit] = React.useState(8);
+  const [listVisited, setListVisited] = React.useState(view === 'list');
   const scroll = React.useRef<ScrollView>(null);
   const back = React.useRef<View>(null);
   const read = React.useRef<View>(null);
@@ -94,9 +104,18 @@ export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
   }, [atlas, centerId, group, index]);
   const root = scope !== 'all' && scope !== 'apart' && !group && !selected;
   const fromApart = group?.kind === 'component' || group?.kind === 'isolated';
+  const allNotes = scope === 'all' || (scope === undefined && view === 'list');
+  const listDetails = React.useMemo(() => {
+    if (!listVisited && !allNotes) return undefined;
+    const labels = new Map<string, string>([[centerId, '中心のメモ']]);
+    for (const group of [...atlas.nearby, ...atlas.apart]) for (const id of group.seedIds) labels.set(id, group.title);
+    return labels;
+  }, [allNotes, atlas.apart, atlas.nearby, centerId, listVisited]);
   const jump = React.useRef<ScrollReturn>(undefined);
   const scrollOffset = React.useRef(0);
   const listOffset = React.useRef(0);
+  const pickReturn = React.useRef<() => void>(undefined);
+  const viewOffsets = React.useRef<Partial<Record<StudioAtlasView, number>>>({});
   const returnTo = React.useRef<{ overview?: ScrollReturn; apart?: ScrollReturn }>({});
 
   React.useEffect(() => {
@@ -109,30 +128,42 @@ export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
       else if (!root && position.y === 0) focusControl(back.current);
     });
     return () => cancelAnimationFrame(frame);
-  }, [group, picked, root, scope]);
+  }, [group, picked, root, scope, view]);
+
+  function changeView(next: StudioAtlasView) {
+    if (view === next && root) return;
+    if (root) viewOffsets.current[view] = scrollOffset.current;
+    if (next === 'list') setListVisited(true);
+    jump.current = { y: viewOffsets.current[next] ?? 0 };
+    setScope(undefined); setPicked(undefined); onView(next);
+  }
 
   function open(next: typeof scope, onReturn: () => void) {
     returnTo.current[root ? 'overview' : 'apart'] = { y: scrollOffset.current, focus: onReturn };
+    if (next === 'all') setListVisited(true);
     jump.current = { y: 0 };
     setScope(next); setPicked(undefined);
   }
 
-  function pick(id: string) {
+  function pick(id: string, onReturn?: () => void) {
     listOffset.current = scrollOffset.current;
+    pickReturn.current = onReturn;
     jump.current = { y: 0 };
     setRouteLimit(8); setPicked(id);
   }
 
   function goBack() {
     if (selected) {
-      jump.current = { y: listOffset.current }; setPicked(undefined);
+      jump.current = { y: listOffset.current, focus: pickReturn.current }; setPicked(undefined);
       return;
     }
     jump.current = (fromApart ? returnTo.current.apart : returnTo.current.overview) ?? { y: 0 };
     setScope(fromApart ? 'apart' : undefined);
   }
 
-  return <ScrollView ref={scroll} style={studioStyles.root} contentContainerStyle={styles.content}
+  return <View style={studioStyles.root}>
+    <View style={styles.viewSwitcher}><StudioSegments label="全体図の見方" items={views} value={view} onChange={changeView} /></View>
+    <ScrollView ref={scroll} style={studioStyles.root} contentContainerStyle={styles.content}
     automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" scrollEventThrottle={48}
     onScroll={({ nativeEvent }) => { scrollOffset.current = nativeEvent.contentOffset.y; }}>
     {!root && <Pressable ref={back} accessibilityRole="button" accessibilityLabel={selected ? 'メモを選び直す' : fromApart ? '別のまとまりへ戻る' : '全体図のはじめへ戻る'}
@@ -140,11 +171,14 @@ export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
       <Ionicons name="arrow-back" size={17} color={studioColors.green} />
       <Text style={styles.backText}>{selected ? group ? group.title : 'メモを探す' : fromApart ? '別のまとまり' : '全体図'}</Text>
     </Pressable>}
-    <View style={[styles.overview, !root && styles.hidden]}>
-      <StudioAtlasMindMap index={index} centerId={centerId} atlas={atlas} groups={atlas.nearby} count={atlas.depth.size - 1}
-        limit={limit} onOpen={open} onSearch={(focus) => open('all', focus)} />
-      {atlas.nearby.length > limit && <StudioAction label="ほかのまとまりを表示" title={`ほかの枝 ${atlas.nearby.length - limit}組`} icon="git-branch-outline"
-        onPress={() => setLimit((value) => value + batch)} />}
+    {view !== 'list' && <View style={[styles.overview, !root && styles.hidden]}>
+      {view === 'overview' ? <StudioAtlasOverview index={index} centerId={centerId} groups={atlas.nearby} limit={overviewLimit} onGroup={open} onNote={pick}
+        onMore={() => setOverviewLimit((value) => value + atlasOverviewBatch)} /> : <>
+        <StudioAtlasMindMap index={index} centerId={centerId} atlas={atlas} groups={atlas.nearby} count={atlas.depth.size - 1}
+          limit={limit} onOpen={open} onSearch={(focus) => open('all', focus)} />
+        {atlas.nearby.length > limit && <StudioAction label="ほかのまとまりを表示" title={`ほかの枝 ${atlas.nearby.length - limit}組`} icon="git-branch-outline"
+          onPress={() => setLimit((value) => value + batch)} />}
+      </>}
       {otherCount > 0 && <Pressable ref={apartButton} accessibilityRole="button" accessibilityLabel={`別のまとまり ${otherCount}件を見る`}
         onPress={() => open('apart', () => focusControl(apartButton.current))} style={({ pressed }) => [styles.apart, pressed && styles.pressed]}>
         <Ionicons name="albums-outline" size={21} color={studioColors.green} />
@@ -154,7 +188,7 @@ export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
         </View>
         <Text style={styles.count}>{otherCount}件</Text><Ionicons name="chevron-forward" size={14} color={studioColors.muted} />
       </Pressable>}
-    </View>
+    </View>}
     {(scope === 'apart' || fromApart) && <View style={[styles.rows, scope !== 'apart' && styles.hidden]}>
       <View style={styles.section}>
         <Text accessibilityRole="header" style={styles.sectionTitle}>別のまとまり</Text>
@@ -163,14 +197,22 @@ export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
       {atlas.apart.slice(0, apartLimit).map((entry) => <GroupRow key={entry.id} group={entry} index={index} onPress={(focus) => open(entry, focus)} />)}
       {atlas.apart.length > apartLimit && <StudioAction label="ほかのまとまりを表示" onPress={() => setApartLimit((value) => value + batch)} />}
     </View>}
-    {(group || scope === 'all') && <View style={[styles.rows, selected && styles.hidden]}>
+    {(allNotes || listVisited) && <View style={[styles.rows, (!allNotes || selected) && styles.hidden]} testID="studio-atlas-note-list">
       <View style={styles.section}>
-        <Text accessibilityRole="header" style={styles.sectionTitle}>{group?.title ?? '庭のメモを探す'}</Text>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>庭のメモを探す</Text>
+        <Text style={styles.sectionCount}>{index.live.length}件</Text>
+      </View>
+      <StudioNoteList index={index} selected={picked ?? ''} details={listDetails} onPick={pick}
+        hint="メモの内容と経路を確認します" mapLabel="メモを開く" />
+    </View>}
+    {group && <View style={[styles.rows, selected && styles.hidden]}>
+      <View style={styles.section}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{group.title}</Text>
         <Text style={styles.sectionCount}>{ids?.length ?? index.live.length}件</Text>
       </View>
       {group?.furthestId && <StudioAction label={`「${toSeedSnippet(index.byId.get(group.furthestId)!, 30)}」までの経路を見る`}
         title={`経路を見る · ${toSeedSnippet(index.byId.get(group.furthestId)!, 27)}`} icon="git-branch-outline" onPress={() => pick(group.furthestId!)} />}
-      <StudioNoteList key={group?.id ?? 'all'} index={index} selected={picked ?? ''} scope={ids} details={details} onPick={pick}
+      <StudioNoteList key={group.id} index={index} selected={picked ?? ''} scope={ids} details={details} onPick={pick}
         hint={fromApart ? 'メモの内容を確認します' : 'メモの内容と経路を確認します'} mapLabel="メモを開く" />
     </View>}
     {selected && <>
@@ -198,10 +240,12 @@ export function StudioAtlas({ index, centerId, onFocus, onRead, materials }: {
         </View>
       </View>
     </>}
-  </ScrollView>;
+    </ScrollView>
+  </View>;
 }
 
 const styles = StyleSheet.create({
+  viewSwitcher: { paddingHorizontal: 14, paddingBottom: 8 },
   content: { paddingHorizontal: 14, paddingBottom: 18, gap: 12 },
   hidden: { display: 'none' },
   overview: { alignSelf: 'center', width: '100%', maxWidth: 690, gap: 11 },

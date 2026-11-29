@@ -304,7 +304,7 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     assert.equal((await store()).reflections[0].body, reflection);
     assert.deepEqual(errors, []);
     await checkDenseSmallMap(browser);
-    console.log('PASS map and record routes, paired evidence with focus restoration and a saved personal reason, compact layouts and plan persistence');
+    console.log('PASS map zoom and routes, paired evidence with focus restoration and a saved personal reason, compact layouts and plan persistence');
   } finally {
     await browser.close();
   }
@@ -314,7 +314,7 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
 });
 
 async function checkDenseSmallMap(browser) {
-  const page = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true, locale: 'ja-JP' });
+  const page = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, locale: 'ja-JP' });
   const canvas = page.getByTestId('studio-map-canvas');
   const dock = page.getByTestId('studio-map-selection');
   const button = (name) => page.getByRole('button', { name, exact: true });
@@ -330,7 +330,42 @@ async function checkDenseSmallMap(browser) {
     await page.goto(url);
     await button('無料と Plus を比較').tap();
     await page.getByRole('switch', { name: 'Plus を試す' }).tap();
-    await canvas.getByTestId('studio-map-node-example-0').getByText('中心', { exact: true }).waitFor();
+    const center = canvas.getByTestId('studio-map-node-example-0');
+    const second = canvas.getByTestId('studio-map-node-example-2');
+    await center.getByText('中心', { exact: true }).waitFor();
+    const near = await center.boundingBox();
+    assert.equal(await second.count(), 0);
+    await button('地図を縮小').tap();
+    await canvas.getByText('広い範囲', { exact: true }).waitFor();
+    await second.waitFor();
+    assert.ok((await center.boundingBox()).width < near.width);
+    assert.ok((await second.boundingBox()).height >= 44);
+    await second.tap();
+    await button('地図を拡大').tap();
+    await button('直接のつながりに戻す').waitFor();
+    assert.equal(await second.getAttribute('aria-pressed'), 'true');
+    assert.ok(Math.abs((await center.boundingBox()).width - near.width) < 2);
+    await button('直接のつながりに戻す').tap();
+
+    const frame = await canvas.boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    const touchPoints = (radius) => [-1, 1].map((side, id) => ({ id,
+      x: Math.round(frame.x + frame.width / 2 + side * radius), y: Math.round(frame.y + frame.height * 0.30),
+    }));
+    async function pinch([start, ...moves]) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touchPoints(start) });
+      for (const radius of moves) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints(radius) });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    const wide = canvas.getByText('広い範囲', { exact: true });
+    await pinch([96, 90, 80, 68, 58, 46]);
+    await wide.waitFor();
+    await pinch([30, 38, 47, 59, 72, 87, 100]);
+    await wide.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => visualViewport.scale), 1);
+    await button('地図を画面に合わせる').tap();
+    await touch.detach();
+
     await button('2つ先まで見る').tap();
     await canvas.getByTestId('studio-map-node-example-2').tap();
     await dock.getByText('「雨の日の音」を経由', { exact: true }).waitFor();

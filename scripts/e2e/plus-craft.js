@@ -50,6 +50,7 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await tab('地図').click();
     await button('地図を拡大').click();
     await button('庭の全体図を開く').click();
+    await button('枝をたどる').click();
     const branches = page.getByTestId('studio-atlas-branches');
     const rainBranch = branches.getByRole('button', { name: '「雨の日の音」のまとまりを開く' });
     const walkBranch = button('「散歩で見つけたもの」のまとまりを開く');
@@ -355,7 +356,7 @@ async function checkManyAtlasBranches(browser) {
   try {
     const { seeds, connections } = buildPlusExample(8);
     const center = seeds[0];
-    for (let i = 1; i <= 9; i++) {
+    for (let i = 1; i <= 13; i++) {
       const branch = buildSeed(`test-branch-${i}`, { title: `別の枝 ${i}`, body: `第${i}の枝にあるメモ。`, tags: [] }, center.createdAt);
       const leaf = buildSeed(`test-leaf-${i}`, { title: `その先 ${i}`, body: `第${i}の枝をたどった先にあるメモ。`, tags: [] }, center.createdAt);
       seeds.push(branch, leaf);
@@ -367,16 +368,29 @@ async function checkManyAtlasBranches(browser) {
     await button('無料と Plus を比較').click();
     await page.getByRole('switch', { name: 'Plus を試す' }).click();
     await button('庭の全体図を開く').click();
+    const overview = page.getByTestId('studio-atlas-overview');
+    await overview.getByText('14枝', { exact: true }).waitFor();
+    assert.equal(await overview.getByRole('button').count(), 13);
+    await button('残り2枝を見る').click();
+    assert.equal(await overview.getByRole('button').count(), 14);
+    assert.equal(await button('一望').getAttribute('aria-pressed'), 'true');
+    const atlasCards = await overview.getByRole('button').all();
+    for (const card of atlasCards) {
+      const box = await card.boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 320);
+    }
+    await button('枝をたどる').click();
     const nodes = page.getByTestId('studio-atlas-branches').getByRole('button');
     assert.equal(await nodes.count(), 6);
     await button('ほかのまとまりを表示').click();
-    assert.equal(await nodes.count(), 10);
+    await button('ほかのまとまりを表示').click();
+    assert.equal(await nodes.count(), 14);
     const entry = nodes.last();
     const label = await entry.getAttribute('aria-label');
     await entry.click();
     await button('全体図のはじめへ戻る').click();
     await page.waitForFunction((label) => document.activeElement?.getAttribute('aria-label') === label, label);
-    assert.equal(await nodes.count(), 10);
+    assert.equal(await nodes.count(), 14);
     const box = await entry.boundingBox();
     assert.ok(box && box.y >= 0 && box.y + box.height <= 568);
   } finally {

@@ -16,7 +16,7 @@ import { StudioBranchBrowser } from './StudioBranchBrowser';
 import { StudioConstellations, constellationPalettes } from './StudioConstellations';
 import { StudioMapCanvas, mapPalettes } from './StudioMapCanvas';
 import { StudioMapConnector } from './StudioMapConnector';
-import { StudioAtlas } from './StudioAtlas';
+import { StudioAtlas, type StudioAtlasView } from './StudioAtlas';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
 import { StudioNoteList } from './StudioNoteList';
 import { IconButton, StudioAction, StudioSegments, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
@@ -87,6 +87,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const expandedInMap = expandedViews.includes(depthKey);
   const expanded = editing && arrangement ? arrangement.expanded : expandedInMap;
   const [drawer, setDrawer] = React.useState<Drawer | undefined>(initialAtlas ? 'atlas' : undefined);
+  const [atlasView, setAtlasView] = React.useState<StudioAtlasView>('overview');
   const [visibleNotes, setVisibleNotes] = React.useState<ReadonlySet<string>>(() => new Set());
   const [nearbyFilter, setNearbyFilter] = React.useState<'hidden' | 'all'>('hidden');
   const [branchStart, setBranchStart] = React.useState<string>();
@@ -224,6 +225,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       setArrangement((before) => before && before.selectedId !== id ? { ...before, selectedId: id } : before);
       return;
     }
+    if (layout === 'radial' && !expanded && secondary.has(id)) setDepth(true);
     onSelect(id);
     const suggestion = hints.find(({ to }) => to.id === id);
     if (suggestion) onReview(suggestion);
@@ -246,7 +248,6 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     setDrawer(undefined);
     restoreFocus.current = readButton.current ?? moreButton.current;
     if (centersOnPick(id)) { onFocus(id); return; }
-    if (layout === 'radial' && !expanded && secondary.has(id)) setDepth(true);
     setFitRequest((before) => before + 1);
     chooseNode(id);
   }
@@ -372,7 +373,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       <View style={styles.drawerHeader}><StudioTitle title={drawerTitles[drawer]}>
         <IconButton label="地図の操作画面を閉じる" icon="close" focusRef={closeButton} onPress={() => setDrawer(undefined)} />
       </StudioTitle></View>
-      {drawer === 'atlas' ? <StudioAtlas key={center.id} index={index} centerId={center.id} onRead={onRead} materials={materials}
+      {drawer === 'atlas' ? <StudioAtlas key={center.id} index={index} centerId={center.id} view={atlasView} onView={setAtlasView} onRead={onRead} materials={materials}
         onFocus={(id) => { setDrawer(undefined); onFocus(id); setFitRequest((value) => value + 1); }} /> :
       <ScrollView key={drawer} style={styles.noteList} contentContainerStyle={styles.drawerContent}
         automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">

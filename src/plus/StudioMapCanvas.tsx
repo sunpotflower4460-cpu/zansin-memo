@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
+import { PanResponder, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { connectionId } from '../data/gardenModel';
 import type { StudioPlacement, StudioPreferences } from '../domain/plus/contracts';
@@ -28,8 +28,13 @@ type Camera = { x: number; y: number; scale: number };
 type Drag = { node: StudioNode; x: number; y: number; valid: boolean };
 type Arrange = { onPlace: (point: StudioPlacement) => void; onReject: () => void };
 const initialCamera: Camera = { x: 0, y: 0, scale: 1 };
+const minScale = 0.64;
 const maxScale = 2.6;
 const limit = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+function clampScale(scale: number) {
+  return Math.abs(scale - 1) < 0.005 ? 1 : limit(scale, minScale, maxScale);
+}
 
 function touchSpan(event: GestureResponderEvent) {
   const [first, second] = event.nativeEvent.touches;
@@ -100,11 +105,15 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
   const surface = React.useRef<View>(null);
   const colors = mapPalettes[palette];
   const cameraKey = JSON.stringify([viewKey, center.id]);
+  const wide = camera.scale < 1 && !arrange;
+  // Reflow the overview so smaller cards keep their touch targets.
+  const overviewScale = wide ? (camera.scale >= 0.72 ? 0.8 : 0.68) : 1;
+  const showBeyond = expanded || (wide && !!groups);
   const automatic = React.useMemo(() => {
     const size = { width, height };
     if (!width || !height) return undefined;
-    return radialGraph(index, center, size, suggestions, expanded, emphasisId, selected, neighborhood);
-  }, [center, emphasisId, expanded, height, index, neighborhood, selected, suggestions, width]);
+    return radialGraph(index, center, size, suggestions, showBeyond, emphasisId, selected, neighborhood, overviewScale);
+  }, [center, emphasisId, height, index, neighborhood, overviewScale, selected, showBeyond, suggestions, width]);
   const placed = React.useMemo(() => automatic && placement ? placeStudioNodes(automatic, { width, height }, placement) : automatic,
     [automatic, height, placement, width]);
   const graph = React.useMemo(() => drag && placed
@@ -129,7 +138,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
       x: Math.round((point.x - original.x) / width * 10000) / 10000, y: Math.round((point.y - original.y) / height * 10000) / 10000 });
   }, [height, width]);
   const set = React.useCallback((value: Camera) => {
-    const scale = limit(value.scale, 1, maxScale);
+    const scale = clampScale(value.scale);
     const x = scale > 1 ? width * (scale - 1) / 2 + 26 : 0;
     const y = scale > 1 ? height * (scale - 1) / 2 + 30 : 0;
     const next = { scale, x: limit(value.x, -x, x), y: limit(value.y, -y, y) };
@@ -190,7 +199,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
           const started = pinch ??= { center: live.current, ...touch };
           const localX = started.x - position.current.x - width / 2;
           const localY = started.y - position.current.y - height / 2;
-          const scale = limit(started.center.scale * touch.distance / started.distance, 1, maxScale);
+          const scale = clampScale(started.center.scale * touch.distance / started.distance);
           const ratio = scale / started.center.scale;
           set({ scale, x: localX + (started.center.x - localX) * ratio + touch.x - started.x,
             y: localY + (started.center.y - localY) * ratio + touch.y - started.y });
@@ -227,7 +236,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
 
   function zoom(delta: number) {
     const original = live.current;
-    const scale = limit(original.scale * delta, 1, maxScale);
+    const scale = clampScale(original.scale * delta);
     const anchor = graph?.nodes.find(({ seed }) => seed.id === selected);
     const stretch = original.scale - scale;
     set({ scale, x: original.x + stretch * ((anchor?.x ?? width / 2) - width / 2),
@@ -256,7 +265,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
   }, [graph, groups, visibleIds]);
   const hasCandidates = lines.some(({ line }) => line.suggested);
   const moved = camera.scale !== 1 || camera.x !== 0 || camera.y !== 0;
-  const shownByFold = moved ? 0 : folded?.count ?? 0;
+  const shownByFold = camera.scale > 1 ? 0 : folded?.count ?? 0;
   const showMore = graph && (graph.hidden > 0 || folded) && hidden > shownByFold;
   return <View ref={surface} testID="studio-map-canvas" onLayout={({ nativeEvent }) => {
     const { width: nextWidth, height: nextHeight } = nativeEvent.layout;
@@ -265,9 +274,9 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
     measureSurface();
   }}
     style={[styles.canvas, { backgroundColor: colors.art, borderColor: colors.border }]}>
-    <View style={StyleSheet.absoluteFill} {...gestures.panHandlers}>
+    <View style={styles.gestureSurface} {...gestures.panHandlers}>
       {graph && <View style={[StyleSheet.absoluteFill, { transform: [{ translateX: camera.x }, { translateY: camera.y }] }]}>
-        <View style={[StyleSheet.absoluteFill, { transform: [{ scale: camera.scale }] }]}>
+        <View style={[StyleSheet.absoluteFill, { transform: [{ scale: Math.max(1, camera.scale) }] }]}>
           <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
             <Svg height={height} width={width}>
               {folded && <Path d={pathFor({ a: folded.anchor, b: folded.slot })} fill="none" stroke={colors.line} strokeWidth={2} strokeLinecap="round" />}
@@ -290,7 +299,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
             const filled = isCenter;
             const ink = filled ? colors.onCenter : colors.ink;
             const title = toSeedSnippet(seed, 55);
-            const fontSize = filled ? 17 : parent ? 12 : 13;
+            const fontSize = wide ? filled ? 15 : 12 : filled ? 17 : parent ? 12 : 13;
             const labelText = studioMapLabel(title, Math.floor((nodeWidth - 16) / (fontSize * Math.min(fontScale, 1.28))));
             const moving = drag?.node.seed.id === seed.id;
             return <Pressable key={seed.id} testID={`studio-map-node-${seed.id}`} accessibilityRole="button"
@@ -318,7 +327,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
                 <Text maxFontSizeMultiplier={1.1} style={[styles.centerLabel, { color: ink }]}>中心</Text>
               </View>}
               <Text maxFontSizeMultiplier={1.28} numberOfLines={2} style={[styles.nodeText, { color: ink }, filled && styles.centerText,
-                parent && styles.clusterText]}>{labelText}</Text>
+                parent && styles.clusterText, wide && { fontSize, lineHeight: fontSize + 3 }]}>{labelText}</Text>
               {arrange && <Ionicons aria-hidden name="move-outline" size={12} color={ink} style={styles.handle} />}
             </Pressable>;
           })}
@@ -352,7 +361,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
           <Text maxFontSizeMultiplier={1.1} style={[styles.moreCount, { color: colors.ink }]}>+{hidden}</Text>
         </Pressable> : graph?.scope === 1 && <Text pointerEvents="none" style={[styles.caption, { color: colors.ink }]}>つながりはまだありません</Text>}
       </View>
-      {onDepth && <Pressable accessibilityRole="button" {...buttonSelectionProps(expanded)}
+      {wide ? <Text accessibilityLiveRegion="polite" style={[styles.wideLabel, { color: colors.ink, backgroundColor: colors.bundle }]}>広い範囲</Text>
+        : onDepth && <Pressable accessibilityRole="button" {...buttonSelectionProps(expanded)}
         accessibilityLabel={expanded ? '直接のつながりに戻す' : '2つ先まで見る'} onPress={onDepth}
         style={({ pressed }) => [styles.mapButton, { backgroundColor: expanded ? colors.center : colors.node, borderColor: expanded ? colors.center : colors.border },
           pressed && styles.pressed]}>
@@ -370,7 +380,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
         <Text style={[styles.keyText, { color: colors.ink }]}>未保存の候補</Text>
       </View>}
       <View style={[styles.controls, { backgroundColor: colors.node, borderColor: colors.border }]}>
-        <IconButton label="地図を縮小" icon="remove" color={colors.ink} background="transparent" disabled={camera.scale <= 1} onPress={() => zoom(1 / 1.25)} />
+        <IconButton label="地図を縮小" icon="remove" color={colors.ink} background="transparent" disabled={camera.scale <= minScale} onPress={() => zoom(1 / 1.25)} />
         <IconButton label="地図を拡大" icon="add" color={colors.ink} background="transparent" disabled={camera.scale >= maxScale} onPress={() => zoom(1.25)} />
         {moved && <IconButton label="地図を画面に合わせる" icon="scan-outline" color={colors.ink} background="transparent" onPress={() => set(initialCamera)} />}
         {fullScreen && <IconButton label={fullScreen.label} icon={fullScreen.active ? 'contract-outline' : 'expand-outline'} color={colors.ink}
@@ -382,6 +392,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
 
 const styles = StyleSheet.create({
   canvas: { flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative', borderRadius: 21, borderWidth: 1, userSelect: 'none' },
+  gestureSurface: { ...StyleSheet.absoluteFillObject, ...Platform.select({ web: { touchAction: 'none' } }) },
   node: { position: 'absolute', paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', borderRadius: 12,
     boxShadow: '0px 1px 3px rgba(23, 37, 25, 0.10)' },
   centerNode: { borderRadius: 14, boxShadow: '0px 2px 4px rgba(23, 37, 25, 0.14)' },
@@ -407,6 +418,7 @@ const styles = StyleSheet.create({
   bottom: { position: 'absolute', bottom: 7, left: 8, right: 7, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 5 },
   atlasButton: { paddingHorizontal: 9 },
   caption: { fontSize: 12, lineHeight: 18, paddingHorizontal: 3 },
+  wideLabel: { fontSize: 12, lineHeight: 17, fontWeight: '700', paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8 },
   key: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 4, paddingBottom: 8 },
   keyLine: { width: 15, borderTopWidth: 2, borderStyle: 'dashed' },
   keyText: { fontSize: 11, lineHeight: 15, fontWeight: '600', flexShrink: 1 },
