@@ -13,6 +13,8 @@ import { initialStudioPreferences, saveStudioArrangement, saveStudioPreferences 
 import { createId } from '../utils/ids';
 import { toSeedSnippet } from '../utils/seedText';
 import { InsightCard, StudioInsights } from './StudioInsights';
+import { PlusGuideScreen } from './PlusGuideScreen';
+import type { PlusGuideDestination } from './plusGuide';
 import { StudioMapPanel } from './StudioMapPanel';
 import { StudioMaterialBar, type StudioMaterials } from './StudioMaterials';
 import { StudioMore } from './StudioMore';
@@ -34,20 +36,21 @@ type MapNavigation = { visit: MapVisit; history: MapVisit[] };
 const noSuggestions: readonly Suggestion[] = [];
 
 type StudioProps = {
-  writer: GardenV3Writer; canArrange: () => boolean; canSuggest: () => boolean;
+  writer: GardenV3Writer; initialDestination?: PlusGuideDestination; canArrange: () => boolean; canSuggest: () => boolean;
   onRead: (id: string, onReturn?: () => void, backLabel?: string) => void; onWrite: (centerId?: string) => void;
   onAtelier?: () => void; onAtelierFromMemo?: (id: string, materials?: string[], excerpts?: CraftExcerpt[]) => void; onCollection?: (from: 'more' | 'records') => void;
   materials?: StudioMaterials;
   onData: () => void; onPurchase?: () => void; onManualMap: () => void; onMapImmersiveChange?: (active: boolean) => void;
 };
 
-export function PlusStudio({ writer, canArrange, canSuggest, onRead, onWrite, onAtelier, onAtelierFromMemo, onCollection, materials, onData, onPurchase,
+export function PlusStudio({ writer, initialDestination, canArrange, canSuggest, onRead, onWrite, onAtelier, onAtelierFromMemo, onCollection, materials, onData, onPurchase,
   onManualMap, onMapImmersiveChange }: StudioProps) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const { height } = useWindowDimensions();
   const index = React.useMemo(() => indexMap(store.seeds, store.connections), [store.connections, store.seeds]);
   const first = index.byId.get('example-0') ?? index.live[0];
-  const [tab, setTab] = React.useState<Tab>('map');
+  const [tab, setTab] = React.useState<Tab>(initialDestination === 'connect' ? 'ai' : 'map');
+  const [guide, setGuide] = React.useState(false);
   const [navigation, setNavigation] = React.useState<MapNavigation>({ visit: { centerId: '', selectedId: '' }, history: [] });
   const [aiCenter, setAiCenter] = React.useState('');
   const [pick, setPick] = React.useState<'map' | 'ai'>();
@@ -60,6 +63,7 @@ export function PlusStudio({ writer, canArrange, canSuggest, onRead, onWrite, on
   const [pending, setPending] = React.useState(false);
   const handling = React.useRef(false);
   const returnFromPick = React.useRef<() => void>(undefined);
+  const returnFromGuide = React.useRef<() => void>(undefined);
   const center = index.byId.get(preview?.center ?? navigation.visit.centerId) ?? first;
   const selected = index.byId.get(preview ? preview.selected ?? preview.center : navigation.visit.selectedId) ?? center;
   const focus = index.byId.get(aiCenter) ?? selected;
@@ -91,6 +95,30 @@ export function PlusStudio({ writer, canArrange, canSuggest, onRead, onWrite, on
     if (next === 'ai' && (!aiCenter || (tab === 'map' && !preview))) setAiCenter(selected!.id);
     if (pick) { Keyboard.dismiss(); returnFromPick.current = undefined; }
     setTab(next); setPick(undefined); setNotice(undefined); setPreview(undefined); setReview(undefined); setImmersive(false);
+  }
+
+  function openGuide(onReturn: () => void) {
+    returnFromGuide.current = onReturn;
+    setGuide(true);
+  }
+
+  function closeGuide() {
+    setGuide(false);
+    const restore = returnFromGuide.current;
+    returnFromGuide.current = undefined;
+    if (restore) requestAnimationFrame(restore);
+  }
+
+  function openGuideDestination(destination: PlusGuideDestination) {
+    setGuide(false); returnFromGuide.current = undefined;
+    if (destination === 'map' || destination === 'stars') {
+      changeTab('map'); void changeMap({ layout: destination === 'stars' ? 'constellation' : 'radial' });
+    } else if (destination === 'connect') changeTab('ai');
+    else {
+      changeTab('more');
+      if (destination === 'atelier') onAtelier?.();
+      else onCollection?.('more');
+    }
   }
 
   function focusMap(id: string) {
@@ -169,24 +197,24 @@ export function PlusStudio({ writer, canArrange, canSuggest, onRead, onWrite, on
   }
 
   return <View style={studioStyles.root}>
-    <View style={[studioStyles.root, (tab !== 'map' || pick || review) && styles.hidden]}>
+    <View style={[studioStyles.root, (tab !== 'map' || pick || review || guide) && styles.hidden]}>
       {mapNotice && <Text accessibilityLiveRegion="polite" style={[studioStyles.error, styles.mapNotice]}>{mapNotice}</Text>}
       <StudioMapPanel index={index} center={center} selected={selected} settings={settings}
         hints={preview?.kind === 'suggestions' && focusId === center.id ? state.suggestions : noSuggestions}
         preview={preview && { kind: preview.kind, label: notice ?? (preview.kind === 'suggestions' ? '候補のつながり' : '記録から開いたつながり'),
           emphasisId: preview.emphasisId, onClose: closePreview }}
-        immersive={immersive} onImmersive={setImmersive} editRequest={editRequest} canArrange={canArrange()}
+        immersive={immersive} initialAtlas={initialDestination === 'map'} onImmersive={setImmersive} editRequest={editRequest} canArrange={canArrange()}
         placement={!preview ? store.studioArrangements?.find((item) => item.centerId === center.id)?.placements : undefined}
         onSavePlacement={async (id, next, expected) => {
           const result = await writer.run(requirePlusAccess(saveStudioArrangement(id, next, expected, createId()), canArrange));
           return result.ok ? undefined : result.detail ?? '配置を保存できませんでした。';
         }}
         back={!preview && previous ? { title: toSeedSnippet(previous.seed, 50), onPress: () => restoreVisit(previous.position) } : undefined}
-        onSearch={(onReturn) => { returnFromPick.current = onReturn; setPick('map'); }} onSettings={(patch) => void changeMap(patch)}
+        onSearch={(onReturn) => { returnFromPick.current = onReturn; setPick('map'); }} onGuide={openGuide} onSettings={(patch) => void changeMap(patch)}
         onSelect={selectOnMap} onFocus={focusMap} onRead={onRead} onAI={openAi} onReview={(item) => { setNotice(undefined); setReview(item); }}
         onWrite={onWrite} onAtelier={onAtelierFromMemo} materials={materials} />
     </View>
-    <View style={[studioStyles.root, (tab !== 'ai' || pick || review) && styles.hidden]}>
+    <View style={[studioStyles.root, (tab !== 'ai' || pick || review || guide) && styles.hidden]}>
       {canSuggest() ? <StudioInsights onCraft={craftPair} focus={focus} state={state} notice={notice} pending={pending} skipped={skipped}
       onPick={(onReturn) => { returnFromPick.current = onReturn; setPick('ai'); }} onRead={(id, onReturn) => onRead(id, onReturn, '候補に戻る')} onMap={(id) => {
         setPreview({ kind: 'suggestions', center: focusId, selected: id, emphasisId: id, returnTo: 'ai' });
@@ -199,7 +227,7 @@ export function PlusStudio({ writer, canArrange, canSuggest, onRead, onWrite, on
       <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}><StudioTitle title="つながりの候補" />
         <Text style={studioStyles.text}>このビルドでは提案機能が無効です。</Text></ScrollView>}
     </View>
-    <View style={[studioStyles.root, (tab !== 'records' || pick) && styles.hidden]}>
+    <View style={[studioStyles.root, (tab !== 'records' || pick || guide) && styles.hidden]}>
       <StudioRecords writer={writer} index={index} advanced={canArrange()} canCreateReflection={canArrange}
         onRead={(id) => onRead(id, undefined, '記録に戻る')} onRelation={([from, to]) => {
           setPreview({ kind: 'connection', center: from, selected: to, emphasisId: to, returnTo: 'records' });
@@ -207,11 +235,13 @@ export function PlusStudio({ writer, canArrange, canSuggest, onRead, onWrite, on
         }}
         onWork={() => onCollection?.('records')} onWrite={() => onWrite()} />
     </View>
-    {tab === 'more' && !pick && <StudioMore drafts={store.atelierProjects.length} works={store.collectionItems.length}
+    {tab === 'more' && !pick && <View style={[studioStyles.root, guide && styles.hidden]}><StudioMore drafts={store.atelierProjects.length} works={store.collectionItems.length}
       onAtelier={onAtelier} onCollection={onCollection ? () => onCollection('more') : undefined}
       onArrange={canArrange() && height >= 520 ? () => {
         changeTab('map'); setEditRequest((request) => request + 1);
-      } : undefined} onSavedMaps={onManualMap} onPurchase={onPurchase} onData={onData} />}
+      } : undefined} onSavedMaps={onManualMap} onPurchase={onPurchase} onData={onData} onGuide={openGuide} /></View>}
+    {guide && <PlusGuideScreen available={{ map: canArrange(), stars: canArrange(), connect: canSuggest(), atelier: !!onAtelier, works: !!onCollection }}
+      onSelect={openGuideDestination} onBack={closeGuide} />}
     {pick && <ScrollView accessibilityViewIsModal onAccessibilityEscape={closePick} style={studioStyles.root}
       contentContainerStyle={studioStyles.content} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
       <StudioTitle title={pick === 'ai' ? '起点のメモを選ぶ' : 'メモを探す'}>
@@ -236,8 +266,8 @@ export function PlusStudio({ writer, canArrange, canSuggest, onRead, onWrite, on
         onSettle={(entry, action, note) => void settle(entry, action, true, note)} /> :
         <Text style={studioStyles.muted}>候補を開き直すと、今のメモを確認できます。</Text>}
     </ScrollView>}
-    {materials && !review && !pick && !fullMap && <StudioMaterialBar materials={materials} />}
-    {!review && !fullMap && <View accessibilityRole="tablist" style={styles.nav}>
+    {materials && !guide && !review && !pick && !fullMap && <StudioMaterialBar materials={materials} />}
+    {!guide && !review && !fullMap && <View accessibilityRole="tablist" style={styles.nav}>
       {nav.map((item) => <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label}
         accessibilityState={{ selected: !pick && tab === item.id }} onPress={() => changeTab(item.id)}
         style={({ pressed }) => [styles.tab, !pick && tab === item.id && styles.active, pressed && studioStyles.quiet]}>

@@ -24,6 +24,7 @@ const layouts = [
   { id: 'list', label: '一覧', accessibilityLabel: 'つながり一覧', icon: 'list-outline' },
 ] as const;
 const compactLayouts = [{ ...layouts[0], label: 'マップ', accessibilityLabel: layouts[0].label }, layouts[1], layouts[2]] as const;
+const layoutHints = { radial: '保存した線をたどる', constellation: '話題ごとにメモを読む', list: 'つながりを文章で読む' } as const;
 const noPlacements: readonly StudioPlacement[] = [];
 
 function DockButton({ label, text, icon, onPress, primary, focusRef }: {
@@ -50,12 +51,12 @@ function savedRelations(edges: MapIndex['edges'], seedId: string) {
   }));
 }
 
-export function StudioMapPanel({ index, center, selected: mapSelection, settings, hints, preview, immersive, back, onImmersive,
-  onSearch, onSettings, onSelect, onFocus, onRead, onAI, onReview, onWrite, onAtelier, materials, canArrange, editRequest, placement, onSavePlacement }: {
+export function StudioMapPanel({ index, center, selected: mapSelection, settings, hints, preview, immersive, initialAtlas, back, onImmersive,
+  onSearch, onGuide, onSettings, onSelect, onFocus, onRead, onAI, onReview, onWrite, onAtelier, materials, canArrange, editRequest, placement, onSavePlacement }: {
   index: MapIndex; center: Seed; selected: Seed; settings: StudioPreferences; hints: readonly Suggestion[];
   preview?: { kind: 'suggestions' | 'connection'; label: string; emphasisId?: string; onClose: () => void };
-  immersive: boolean; back?: { title: string; onPress: () => void }; onImmersive: (next: boolean) => void;
-  onSearch: (onReturn: () => void) => void; onSettings: (patch: Partial<StudioPreferences>) => void;
+  immersive: boolean; initialAtlas?: boolean; back?: { title: string; onPress: () => void }; onImmersive: (next: boolean) => void;
+  onSearch: (onReturn: () => void) => void; onGuide: (onReturn: () => void) => void; onSettings: (patch: Partial<StudioPreferences>) => void;
   onSelect: (id: string) => void; onFocus: (id: string) => void; onRead: (id: string, onReturn?: () => void, backLabel?: string) => void; onAI: (id: string) => void;
   onReview: (suggestion: Suggestion) => void; onWrite: (id: string) => void; onAtelier?: (id: string, materials?: string[]) => void;
   materials?: StudioMaterials;
@@ -80,7 +81,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const depthKey = JSON.stringify([viewKey, center.id]);
   const expandedInMap = expandedViews.includes(depthKey);
   const expanded = editing && arrangement ? arrangement.expanded : expandedInMap;
-  const [drawer, setDrawer] = React.useState<Drawer>();
+  const [drawer, setDrawer] = React.useState<Drawer | undefined>(initialAtlas ? 'atlas' : undefined);
   const [visibleNotes, setVisibleNotes] = React.useState<ReadonlySet<string>>(() => new Set());
   const [nearbyFilter, setNearbyFilter] = React.useState<'hidden' | 'all'>('hidden');
   const [fitRequest, setFitRequest] = React.useState(0);
@@ -91,6 +92,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const menuButton = React.useRef<View>(null);
   const pathButton = React.useRef<View>(null);
   const searchButton = React.useRef<View>(null);
+  const guideButton = React.useRef<View>(null);
   const atlasButton = React.useRef<View>(null);
   const moreButton = React.useRef<View>(null);
   const endArrangeButton = React.useRef<View>(null);
@@ -255,6 +257,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         back={editing ? { label: '配置の編集をやめる', onPress: requestEndArrangement, disabled: saving, focusRef: endArrangeButton } : undefined}>
         {!editing && layout !== 'constellation' && <IconButton label="地図を検索" icon="search-outline" focusRef={searchButton}
           onPress={() => onSearch(() => focusControl(searchButton.current))} />}
+        {!editing && !preview && !immersive && <IconButton label="Plusの使い方" icon="help-circle-outline" focusRef={guideButton}
+          onPress={() => onGuide(() => focusControl(guideButton.current))} />}
         {!editing && !preview && <IconButton label="地図の表示設定" icon="options-outline" focusRef={settingsButton}
           onPress={() => open('settings', settingsButton.current)} />}
         {!editing && immersive && layout === 'list' && <IconButton label={fullScreenLabel} icon="contract-outline" onPress={toggleFullScreen} />}
@@ -263,8 +267,11 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[studioStyles.text, studioStyles.grow]}>{preview.label}</Text>
         <StudioAction label="元の画面に戻る" onPress={preview.onClose} />
       </View>}
-      {!preview && !editing && !immersive && <StudioSegments label="地図の見方"
-        items={width <= 350 || fontScale > 1.25 ? compactLayouts : layouts} value={layout} onChange={(value) => onSettings({ layout: value })} />}
+      {!preview && !editing && !immersive && <View style={styles.layoutControl}>
+        <StudioSegments label="地図の見方" items={width <= 350 || fontScale > 1.25 ? compactLayouts : layouts}
+          value={layout} onChange={(value) => onSettings({ layout: value })} />
+        {!compact && fontScale <= 1.25 && <Text style={[studioStyles.muted, styles.layoutHint]}>{layoutHints[layout]}</Text>}
+      </View>}
       {layout !== 'list' && <View style={[styles.diagram, layout !== 'radial' && styles.hidden]}><StudioMapCanvas
         index={index} center={center} selected={selected.id} emphasisId={preview?.emphasisId} palette={settings.palette}
         viewKey={editing ? 'arrangement' : viewKey} neighborhood={neighborhood} fitRequest={fitRequest}
@@ -418,6 +425,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
 }
 
 const styles = StyleSheet.create({
+  layoutControl: { gap: 3 },
+  layoutHint: { paddingHorizontal: 4, fontSize: 12, lineHeight: 16 },
   hidden: { display: 'none' },
   diagram: { flex: 1, minHeight: 0 },
   placementError: { color: studioColors.orange },

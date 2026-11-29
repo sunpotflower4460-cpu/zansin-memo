@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { theme } from '../styles/theme';
-import { StudioRow, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
+import { focusControl } from './PlusUI';
+import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
 
 function LibraryTile({ label, title, detail, icon, count, warm, onPress }: {
   label: string; title: string; detail: string; icon: StudioIcon; count: number; warm?: boolean; onPress: () => void;
@@ -20,11 +21,12 @@ function LibraryTile({ label, title, detail, icon, count, warm, onPress }: {
   </Pressable>;
 }
 
-export function StudioMore({ drafts, works, onAtelier, onCollection, onArrange, onSavedMaps, onPurchase, onData }: {
+export function StudioMore({ drafts, works, onAtelier, onCollection, onArrange, onSavedMaps, onPurchase, onData, onGuide }: {
   drafts: number; works: number; onAtelier?: () => void; onCollection?: () => void;
-  onArrange?: () => void; onSavedMaps: () => void; onPurchase?: () => void; onData: () => void;
+  onArrange?: () => void; onSavedMaps: () => void; onPurchase?: () => void; onData: () => void; onGuide: (onReturn: () => void) => void;
 }) {
   const [mapTools, setMapTools] = React.useState(false);
+  const guideButton = React.useRef<View>(null);
   if (mapTools) return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="地図を整える" back={{ label: 'その他に戻る', onPress: () => setMapTools(false) }} />
     {onArrange && <StudioRow title="カードを動かす" detail="マインドマップの配置を編集" icon="move-outline" onPress={onArrange} />}
@@ -32,9 +34,10 @@ export function StudioMore({ drafts, works, onAtelier, onCollection, onArrange, 
   </ScrollView>;
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="その他" />
+    <StudioAction label="Plusの使い方" icon="help-circle-outline" focusRef={guideButton} onPress={() => onGuide(() => focusControl(guideButton.current))} />
     {(onAtelier || onCollection) && <View style={styles.library}>
-      {onAtelier && <LibraryTile label="アトリエを開く" title="アトリエ" detail="メモを組み合わせて作品へ" icon="create-outline" count={drafts} onPress={onAtelier} />}
-      {onCollection && <LibraryTile label="作品集を開く" title="作品集" detail="カードや地図を残す" icon="albums-outline" count={works} warm onPress={onCollection} />}
+      {onAtelier && <LibraryTile label="アトリエを開く" title="アトリエ" detail="メモを組み合わせて案をつくる" icon="construct-outline" count={drafts} onPress={onAtelier} />}
+      {onCollection && <LibraryTile label="作品集を開く" title="作品集" detail="案を紙面に残し、あとから読む" icon="albums-outline" count={works} warm onPress={onCollection} />}
     </View>}
     <View style={styles.rows}>
       <StudioRow label="地図の範囲・配置を編集" title="地図を整える" detail="カードの配置・表示範囲" icon="git-network-outline" onPress={() => setMapTools(true)} />

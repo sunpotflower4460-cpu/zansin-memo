@@ -69,6 +69,18 @@ EXPO_PUBLIC_KIZASHI_PLUS_COMPARISON=0 npx expo export -p web --output-dir /tmp/k
 
 比較版を8104、通常版を8102で配信し、`node scripts/e2e/plus-comparison.js`、`node --import tsx scripts/e2e/plus-studio.js`、`node scripts/e2e/plus-more.js` を実行する。ポートを変更した場合は `COMPARISON_URL` と `FREE_E2E_URL` を指定する。「その他」ではアトリエから作品・PNG出力、データの書き出し、模擬購入と復元、地図の絞り込み、カードの移動・取消・再読込を確認する。地図は375px幅で中心、原文、経路、配色と表示の切り替えを確認する。320×568pxでは64件の架空メモを使い、「地図にないメモ」から地図に表示する流れ、星座で描画されていないメモの検索、星のタップ領域を確認する。追加の一周は `node --import tsx scripts/e2e/plus-craft.js` で確認する。64件を枝と理由から探し、3つ先までの経路と理由を確認する。経路上の原文と検索で見つけた星座から素材を集めて読み比べ、理由を添えてつなぐ。候補の引用からも作業台を開き、3枚目を加えて作品の保存・再読込・出典の再表示まで進む。iPhone実機では「つなぐ」の意味照合と、作業台の「端末内AIで別案をつくる」を確認する。
 
+### Plusの紹介ページ
+
+紹介ページのソースは `review/plus/`。比較版を同じ公開先の `/try/` に置くと、5つの体験リンクから実際の画面へ直接進める。例の庭で行った変更は再読み込みでリセットされる。
+
+```sh
+site_output=$(mktemp -d)
+EXPO_PUBLIC_KIZASHI_PLUS_COMPARISON=1 npx expo export -p web --output-dir "$site_output"
+mkdir "$site_output/try"
+mv "$site_output/index.html" "$site_output/try/index.html"
+cp -R review/plus/. "$site_output/"
+```
+
 ### Plus 専用の開発プレビュー
 
 通常Webと、架空データ専用のPlus開発Webを別のポートで起動する。Playwrightは上の準備を参照。標準のChromiumがある場合は `CHROMIUM_EXEC` にパスを指定できる。
