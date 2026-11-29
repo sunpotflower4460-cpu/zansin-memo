@@ -56,7 +56,7 @@ function pathFor({ a, b }: Pick<StudioGraph['lines'][number], 'a' | 'b'>) {
   const start = port(a, 1);
   const end = port(b, -1);
   if (Math.abs(dx) < 45) {
-    return `M ${start.x} ${start.y} Q ${(start.x + end.x) / 2 + 20} ${(start.y + end.y) / 2 - 20} ${end.x} ${end.y}`;
+    return `M ${start.x} ${start.y} Q ${(start.x + end.x) / 2 + Math.min(20, Math.abs(end.y - start.y) * 0.5)} ${(start.y + end.y) / 2} ${end.x} ${end.y}`;
   }
   const mid = (start.x + end.x) / 2;
   return `M ${start.x} ${start.y} C ${mid} ${start.y}, ${mid} ${end.y}, ${end.x} ${end.y}`;
@@ -242,10 +242,11 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
     ]) : undefined;
     const links = graph?.lines.filter(({ a, b }) => a.seed.id !== omittedId && b.seed.id !== omittedId) ?? [];
     const hasPath = links.some((line) => path?.has(line.id));
-    return links.map((line) => ({
-      line, active: hasPath ? Boolean(path?.has(line.id)) : selected !== center.id && (line.a.seed.id === selected || line.b.seed.id === selected),
-      branch: line.a.isCenter || line.b.isCenter || line.a.via === line.b.seed.id || line.b.via === line.a.seed.id,
-    })).sort((a, b) => Number(a.active) - Number(b.active));
+    return links.map((line) => {
+      const touchesSelection = selected !== center.id && (line.a.seed.id === selected || line.b.seed.id === selected);
+      return { line, touchesSelection, active: hasPath ? Boolean(path?.has(line.id)) : touchesSelection,
+        branch: line.a.isCenter || line.b.isCenter || line.a.via === line.b.seed.id || line.b.via === line.a.seed.id };
+    }).sort((a, b) => Number(a.active) - Number(b.active));
   }, [center.id, graph, omittedId, selected, via]);
   const focusRoute = lines.some(({ active }) => active);
   const hidden = React.useMemo(() => {
@@ -270,13 +271,14 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
           <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
             <Svg height={height} width={width}>
               {folded && <Path d={pathFor({ a: folded.anchor, b: folded.slot })} fill="none" stroke={colors.line} strokeWidth={2} strokeLinecap="round" />}
-              {lines.map(({ line, active, branch }) => {
+              {lines.map(({ line, active, branch, touchesSelection }) => {
                 const path = pathFor(line);
                 const ink = line.suggested ? colors.candidate : active ? colors.highlight : colors.line;
                 return <React.Fragment key={line.id}>
-                  <Path testID={active ? 'studio-map-active-connection' : undefined} d={path} fill="none" stroke={ink}
-                    strokeWidth={active ? 2.5 : branch ? 1.5 : 1} strokeLinecap="round" strokeDasharray={line.suggested ? '4.5 4.5' : undefined}
-                    opacity={active || line.suggested ? 1 : focusRoute ? 0.36 : branch ? 0.74 : 0.38} />
+                  <Path testID={active ? 'studio-map-active-connection' : !branch && !line.suggested ? 'studio-map-cross-connection' : undefined}
+                    d={path} fill="none" stroke={ink} strokeWidth={active ? 2.5 : 1.5}
+                    strokeLinecap="round" strokeDasharray={line.suggested ? '4.5 4.5' : undefined}
+                    opacity={active || line.suggested || touchesSelection ? 1 : focusRoute ? 0.36 : 0.76} />
                 </React.Fragment>;
               })}
             </Svg>

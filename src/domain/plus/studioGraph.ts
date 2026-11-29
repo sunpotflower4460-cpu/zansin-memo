@@ -124,7 +124,7 @@ export function radialNeighbors(index: MapIndex, center: Seed): RadialNeighborho
   return { direct: branches, second };
 }
 
-function mapColumns(direct: string[], hints: readonly string[], second: RadialNeighbor[], perSide: number, focus?: string, reveal?: string) {
+function mapColumns(index: MapIndex, direct: string[], hints: readonly string[], second: RadialNeighbor[], perSide: number, focus?: string, reveal?: string) {
   const revealed = second.find(({ id }) => id === reveal);
   const primaryIds = new Set([...direct, ...hints]);
   const priorities = [focus, revealed?.via ?? reveal].flatMap((id) => id && primaryIds.has(id) ? [id] : []);
@@ -133,7 +133,14 @@ function mapColumns(direct: string[], hints: readonly string[], second: RadialNe
   const ordered = [...new Set([...priorities, ...direct.slice(0, preferActual), ...hints, ...direct])];
   const primary = ordered.slice(0, primaryLimit);
   const columns: RadialNeighbor[][] = [[], []];
-  primary.forEach((id, i) => columns[i % 2].push({ id }));
+  // In a small complete view, leave the line between two neighbors clear of the center card.
+  const paired = perSide >= 2 && !second.length && !hints.length && direct.length === primary.length && primary.length >= 3 && primary.length <= 4
+    ? primary.find((id, i) => primary.slice(i + 1).some((peer) => index.adjacent.get(id)?.has(peer))) : undefined;
+  const peer = paired && primary.find((id) => index.adjacent.get(paired)?.has(id));
+  if (paired && peer) {
+    columns[0].push({ id: paired }, { id: peer });
+    columns[1].push(...primary.filter((id) => id !== paired && id !== peer).map((id) => ({ id })));
+  } else primary.forEach((id, i) => columns[i % 2].push({ id }));
   const next = revealed ? [revealed, ...second.filter(({ id }) => id !== reveal)] : second;
   for (const child of next) {
     const column = columns.find((items) => items.length < perSide && items.some(({ id }) => id === child.via));
@@ -161,10 +168,10 @@ export function radialGraph(index: MapIndex, center: Seed, { width, height }: Si
   const centerY = (height - 4) / 2;
   const available = Math.max(0, Math.min(centerY - 76, height - 77 - centerY));
   const perSide = Math.min(4, 1 + Math.floor(available * 2 / 54));
-  let columns = mapColumns(neighborhood.direct, [...hintIds], second, perSide, emphasisId);
+  let columns = mapColumns(index, neighborhood.direct, [...hintIds], second, perSide, emphasisId);
   if (selectedId && selectedId !== center.id && !columns.some((column) => column.some(({ id }) => id === selectedId)) &&
       (direct.has(selectedId) || hintIds.has(selectedId) || second.some(({ id }) => id === selectedId))) {
-    columns = mapColumns(neighborhood.direct, [...hintIds], second, perSide, emphasisId, selectedId);
+    columns = mapColumns(index, neighborhood.direct, [...hintIds], second, perSide, emphasisId, selectedId);
   }
   const wideBranches = width >= 540 && columns.some((column) => column.some(({ via }) => via));
   const nodes: Node[] = [{

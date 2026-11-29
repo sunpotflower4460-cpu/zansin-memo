@@ -4,18 +4,22 @@ import { composeCraft, craftPart } from '../domain/plus/craft';
 import { insightMaterials, rankInsights, shortlistInsights } from '../domain/plus/insights';
 import { indexMap } from '../domain/plus/map';
 import { initialStudioPreferences } from '../domain/plus/studio';
-import type { PlusGuideDestination } from '../plus/plusGuide';
+import type { PlusGuideDestination, PlusMapPattern } from '../plus/plusGuide';
 import { emptyStoreV3 } from './gardenV3Model';
 import { GardenV3Writer } from './gardenV3Writer';
 import { buildPlusExample, buildStudioExample } from './plusExample';
+import { buildPlusMapExample } from './plusMapExample';
 
 export const reviewWorkId = 'example-review-work-revision';
 const materialIds = ['example-0', 'example-2'];
 
-export function buildPlusReviewExample(destination: PlusGuideDestination) {
-  const { seeds, connections } = destination === 'map' || destination === 'stars' ? buildPlusExample() : buildStudioExample();
+export function buildPlusReviewExample(destination: PlusGuideDestination, pattern?: PlusMapPattern) {
+  const map = destination === 'map' && pattern ? buildPlusMapExample(pattern) : undefined;
+  const { seeds, connections } = map ?? (destination === 'map' || destination === 'stars' ? buildPlusExample() : buildStudioExample());
   const garden = { ...emptyStoreV3(), seeds, connections, studioPreferences: { ...initialStudioPreferences,
+    palette: map?.palette ?? initialStudioPreferences.palette,
     layout: destination === 'stars' ? 'constellation' as const : 'radial' as const } };
+  if (map) return { garden, craft: undefined };
   const plan = shortlistInsights(indexMap(seeds, connections), garden, materialIds[0]);
   const pair = plan && rankInsights(plan).find(({ to }) => to.id === materialIds[1]);
   const parts = pair ? insightMaterials(pair) : [];
@@ -33,8 +37,8 @@ export function buildPlusReviewExample(destination: PlusGuideDestination) {
   return { garden: 'rejected' in work ? saved : work, craft };
 }
 
-export function createPlusReviewWriter(destination: PlusGuideDestination) {
-  const initial = buildPlusReviewExample(destination);
+export function createPlusReviewWriter(destination: PlusGuideDestination, pattern?: PlusMapPattern) {
+  const initial = buildPlusReviewExample(destination, pattern);
   const values = new Map<string, string>();
   const writer = new GardenV3Writer({
     getItem: async (key) => values.get(key) ?? null,

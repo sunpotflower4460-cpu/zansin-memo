@@ -103,6 +103,32 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await openExample('map&view=mindmap');
     await page.getByTestId('studio-map-folded-branch').waitFor();
     await page.getByTestId('studio-map-node-example-2').waitFor();
+    await page.setViewportSize({ width: 320, height: 568 });
+    const canvas = page.getByTestId('studio-map-canvas');
+    async function switchPattern(id, label, title) {
+      await button('サンプルを切り替える').click();
+      await heading('マインドマップのサンプル').waitFor();
+      await button(`${label}例を開く`).click();
+      await page.waitForURL((url) => url.searchParams.get('pattern') === id);
+      await canvas.getByRole('button', { name: title, exact: true }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await switchPattern('spread', '中心から広がる', 'ベランダ菜園');
+    assert.equal(await canvas.getByTestId(/^studio-map-node-/).count(), 5);
+    await switchPattern('paths', '枝の先へ伸びる', '旅のしおり');
+    await canvas.getByRole('button', { name: '港の写真', exact: true }).click();
+    assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
+    await button('サンプルを切り替える').click();
+    await button('サンプル選択を閉じる').click();
+    assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'サンプルを切り替える');
+    await switchPattern('linked', '枝どうしがつながる', '読書会の準備');
+    assert.equal(await canvas.getByTestId('studio-map-cross-connection').count(), 1);
+    await switchPattern('groups', 'まとまりで見渡す', '文化祭の準備');
+    await canvas.getByTestId('studio-map-folded-branch').waitFor();
+    await button(/^続きの枝 \d+件を探す$/).click();
+    for (const group of ['会場づくり', 'お知らせ', '当日の記録']) await button(`「${group}」のまとまりを開く`).waitFor();
+    await page.setViewportSize({ width: 375, height: 667 });
     await openExample('stars');
     await heading('話題の星座').waitFor();
     await button('「街歩き」の星座を開く').waitFor();
@@ -125,6 +151,9 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     assert.deepEqual(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } })), savedStorage);
     await button('紹介ページに戻る').click();
     await page.waitForURL('**/#feature-works');
+    await openExample('map&view=mindmap&pattern=spread');
+    await button('紹介ページに戻る').click();
+    await page.waitForURL('**/#map-samples');
 
     await page.goto(new URL('?plus=map', productionUrl).href);
     await button('メモを書く').waitFor();
@@ -146,7 +175,7 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
       assert.equal(embedded, 'loaded', 'packaged icons render even when their HTTP font file cannot load');
       await mobile.close();
     }
-    console.log('PASS production exclusion, Plus switch, purchase and expiry, saved drafts, guide focus, five isolated review examples');
+    console.log('PASS production exclusion, Plus switch, guide focus, isolated review examples, and four switchable map patterns');
   } finally {
     await browser.close();
   }

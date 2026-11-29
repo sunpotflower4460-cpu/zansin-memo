@@ -32,6 +32,7 @@ import type { CommitResult } from './src/data/gardenWriter';
 import type { Draft, GrowthState, ResurfacedSeed, Seed, SeedCreateInput, SeedSynthesis, SeedUpdateInput, TransformType, WriteDraft } from './src/domain/types';
 import { SeedPickerModal } from './src/components/SeedPickerModal';
 import { UndoBar } from './src/components/UndoBar';
+import { plusMapPatterns, type PlusMapPattern } from './src/plus/plusGuide';
 import { SynthesisScreen, type SynthesisSaveInput } from './src/screens/SynthesisScreen';
 import type { ConnectionsViewMode } from './src/components/ConnectionsPanel';
 import { GardenScreen } from './src/screens/GardenScreen';
@@ -139,9 +140,17 @@ export default function App() {
   const review = reviewParams?.get('plus');
   useHideNativeSplash(Boolean(DevelopmentPage || review));
   if (PlusComparison && (review === 'map' || review === 'stars' || review === 'connect' || review === 'atelier' || review === 'works')) {
+    const pattern = review === 'map' ? plusMapPatterns.find(({ id }) => id === reviewParams?.get('pattern'))?.id : undefined;
+    const mindMap = review === 'map' && (Boolean(pattern) || reviewParams?.get('view') === 'mindmap');
+    function openPattern(id: PlusMapPattern) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'mindmap');
+      url.searchParams.set('pattern', id);
+      window.location.assign(url.href);
+    }
     return <React.Suspense fallback={<ActivityIndicator accessibilityLabel="例の庭を読み込み中" />}>
-      <PlusComparison sample={review} startInMindMap={review === 'map' && reviewParams?.get('view') === 'mindmap'}
-        onClose={() => window.location.assign(`../#feature-${review}`)} />
+      <PlusComparison sample={review} startInMindMap={mindMap} mapPattern={pattern} onMapPattern={mindMap ? openPattern : undefined}
+        onClose={() => window.location.assign(pattern ? '../#map-samples' : `../#feature-${review}`)} />
     </React.Suspense>;
   }
   if (DevelopmentPage) {

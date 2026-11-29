@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { ActivityIndicator, AppState, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { SectionCard } from '../components/SectionCard';
 import { loadGardenV3 } from '../data/gardenV3Storage';
@@ -24,7 +25,7 @@ import { PlusDataScreen } from './PlusDataScreen';
 import { createPurchasePreview, PlusPurchasePreview } from './PlusPurchasePreview';
 import { PlusMapScreen } from './PlusMapScreen';
 import { PlusStudio } from './PlusStudio';
-import type { PlusGuideDestination } from './plusGuide';
+import { plusMapPatterns, type PlusGuideDestination, type PlusMapPattern } from './plusGuide';
 import { Actions, focusControl, Heading, PlusButton, plusStyles } from './PlusUI';
 import { StudioCapture } from './StudioCapture';
 import { StudioRecords } from './StudioRecords';
@@ -54,13 +55,28 @@ function useEntitlementClock(evidence?: VerifiedEntitlement) {
   }, [evidence, tick]);
 }
 
-function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap }: {
+type ReviewOptions = { mapPattern?: PlusMapPattern; onMapPattern?: (id: PlusMapPattern) => void };
+
+function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
   writer: GardenV3Writer; onClose?: () => void; sample?: PlusGuideDestination; initialCraft?: CraftStart; startInMindMap?: boolean;
 }) {
   const comparison = Boolean(onClose);
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const status = React.useSyncExternalStore(writer.subscribe, writer.getStatus);
   const [reading, setReading] = React.useState<string>();
+  const [pickingPattern, setPickingPattern] = React.useState(false);
+  const patternButton = React.useRef<View>(null);
+  const patternBack = React.useRef<View>(null);
+  const patternTitle = plusMapPatterns.find(({ id }) => id === mapPattern)?.title;
+  React.useEffect(() => {
+    if (!pickingPattern) return;
+    const frame = requestAnimationFrame(() => focusControl(patternBack.current));
+    return () => cancelAnimationFrame(frame);
+  }, [pickingPattern]);
+  function closePatternPicker() {
+    setPickingPattern(false);
+    requestAnimationFrame(() => focusControl(patternButton.current));
+  }
   const [readingBack, setReadingBack] = React.useState('地図に戻る');
   const [ai, setAi] = React.useState<{ seedId: string; scope: string[]; origin: MapReturnContext }>();
   const [origin, setOrigin] = React.useState<MapReturnContext>();
@@ -177,12 +193,21 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap }
     restoreContext={origin} canArrange={enabled.map && rights.arrangeMap}
     onOpenAtelier={enabled.atelier && rights.atelierAdvanced ? (seedId, materials, context) => void openAtelier(seedId, materials, context) : undefined} />;
   return <View style={plusStyles.full}>
+    <View style={[plusStyles.full, pickingPattern && styles.hidden]}>
     {!purchase && !data && (onClose ? !capture && (!mapImmersive || showFreeMap || overlay || manualMap) && <View style={styles.comparisonHeader}>
       <IconButton label={sample ? '紹介ページに戻る' : '比較を閉じる'} icon={sample ? 'chevron-back' : 'close'} onPress={onClose} />
-      <View style={styles.planLabel}>
+      {onMapPattern ? <Pressable ref={patternButton} accessibilityRole="button" accessibilityLabel="サンプルを切り替える"
+        accessibilityHint={patternTitle} accessibilityState={{ expanded: pickingPattern }} onPress={() => setPickingPattern(true)}
+        style={({ pressed }) => [styles.planLabel, styles.patternButton, pressed && studioStyles.quiet]}>
+        <View style={studioStyles.grow}>
+          <Text style={styles.planTitle} numberOfLines={1}>{patternTitle ?? '例の庭'}</Text>
+          <Text style={styles.planState}>サンプルを選ぶ</Text>
+        </View>
+        <Ionicons name="chevron-down" color={studioColors.green} size={15} aria-hidden />
+      </Pressable> : <View style={styles.planLabel}>
         <Text style={styles.planTitle}>{sample ? '例の庭' : '比較用の庭'}</Text>
         <Text style={styles.planState} accessibilityLiveRegion="polite">{showFreeMap ? '無料版を表示中' : 'Plus を表示中'}</Text>
-      </View>
+      </View>}
       <Text style={styles.planTitle}>Plus</Text>
       <Switch accessibilityLabel="Plus を試す" value={!showFreeMap} onValueChange={(value) => {
         if (!value) { setManualMap(false); closeMaterials(false); }
@@ -283,11 +308,21 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap }
     {purchase && <PlusPurchasePreview model={purchaseModel} comparison={comparison} onBack={() => setPurchase(false)} />}
     {data && <PlusDataScreen comparison={comparison} writer={writer} onBack={() => setData(false)}
       onReset={() => { setData(false); setOrigin(undefined); setNotice(''); setManualMap(false); setMaterialIds([]); closeMaterials(false); }} />}
+    </View>
+    {pickingPattern && <ScrollView accessibilityViewIsModal onAccessibilityEscape={closePatternPicker}
+      style={studioStyles.root} contentContainerStyle={studioStyles.content}>
+      <StudioTitle title="マインドマップのサンプル" compact back={{ label: 'サンプル選択を閉じる', focusRef: patternBack, onPress: closePatternPicker }} />
+      {plusMapPatterns.map(({ id, title, example, icon }) => <StudioRow key={id} title={title} detail={example}
+        label={`${title}例を開く`} icon={id === mapPattern ? 'checkmark-circle-outline' : icon}
+        onPress={() => id === mapPattern ? closePatternPicker() : onMapPattern?.(id)} />)}
+    </ScrollView>}
   </View>;
 }
 
-export function PlusPreview({ onClose, sample, startInMindMap }: { onClose?: () => void; sample?: PlusGuideDestination; startInMindMap?: boolean } = {}) {
-  const [example] = React.useState(() => sample ? createPlusReviewWriter(sample) : undefined);
+export function PlusPreview({ onClose, sample, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
+  onClose?: () => void; sample?: PlusGuideDestination; startInMindMap?: boolean;
+} = {}) {
+  const [example] = React.useState(() => sample ? createPlusReviewWriter(sample, mapPattern) : undefined);
   const [storedWriter, setWriter] = React.useState<GardenV3Writer>();
   const writer = example?.writer ?? storedWriter;
   const [failure, setFailure] = React.useState<'busy' | 'storage'>();
@@ -330,7 +365,8 @@ export function PlusPreview({ onClose, sample, startInMindMap }: { onClose?: () 
       ) : !onClose && <Text style={plusStyles.meta}>Kizashi Plus 開発プレビュー · 例のデータ</Text>}
       {tabOnly && writer && <Text style={plusStyles.meta}>例の庭はこのタブを開いている間だけ使えます。</Text>}
     </View>}
-    {writer ? <PreviewGarden writer={writer} onClose={onClose} sample={sample} initialCraft={example?.craft} startInMindMap={startInMindMap} /> : <View style={plusStyles.page}>
+    {writer ? <PreviewGarden writer={writer} onClose={onClose} sample={sample} initialCraft={example?.craft}
+      startInMindMap={startInMindMap} mapPattern={mapPattern} onMapPattern={onMapPattern} /> : <View style={plusStyles.page}>
       {failure ? <><Text accessibilityRole="alert" style={plusStyles.alert}>{failure === 'busy'
         ? '別のタブで例の庭が開いています。そのタブを閉じてから、ここで読み込めます。'
         : '例の庭の保存データを読み込めませんでした。'}</Text>
@@ -341,6 +377,7 @@ export function PlusPreview({ onClose, sample, startInMindMap }: { onClose?: () 
 }
 
 const styles = StyleSheet.create({
+  hidden: { display: 'none' },
   header: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 8 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   comparisonHeader: { width: '100%', maxWidth: 860, alignSelf: 'center', minHeight: 57, paddingHorizontal: 13, paddingVertical: 4,
@@ -349,5 +386,6 @@ const styles = StyleSheet.create({
   planTitle: { color: studioColors.text, fontWeight: '700', fontSize: 14 },
   planState: { color: studioColors.muted, fontSize: 12 },
   planLabel: { flex: 1 },
+  patternButton: { minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 5, borderRadius: 9 },
   tools: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 13, paddingTop: 8 },
 });

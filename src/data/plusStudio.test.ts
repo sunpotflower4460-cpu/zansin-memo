@@ -9,6 +9,7 @@ import { buildPlusTextExport } from '../utils/plusExport';
 import { connectionId, makeConnection } from './gardenModel';
 import { emptyStoreV3, parseStoreV3, serializeStoreV3 } from './gardenV3Model';
 import { buildStudioExample } from './plusExample';
+import { buildPlusMapExample } from './plusMapExample';
 
 const today = '2026-11-28T03:00:00.000Z';
 
@@ -202,6 +203,23 @@ test('short Japanese card titles split near a particle when the final line would
   assert.equal(studioMapLabel('New ideas', 5), 'New ideas');
   assert.equal(studioMapLabel('写真の記録🌱', 4), '写真の記録🌱');
   assert.equal(studioMapLabel('とても長い題名のメモ', 3), 'とても長い題名のメモ');
+});
+
+test('a saved link between neighboring cards stays on the same side of a small mind map', () => {
+  const { seeds, connections } = buildPlusMapExample('linked');
+  const index = indexMap(seeds, connections);
+  for (const width of [296, 366, 700]) {
+    const graph = radialGraph(index, seeds[0], { width, height: 218 }, [], true);
+    const nodes = new Map(graph.nodes.map((node) => [node.seed.id, node]));
+    const first = nodes.get(seeds[1].id)!;
+    const second = nodes.get(seeds[2].id)!;
+    const center = nodes.get(seeds[0].id)!;
+    assert.equal(graph.hidden, 0);
+    assert.ok(first.x + first.width / 2 < center.x - center.width / 2);
+    assert.equal(first.x, second.x);
+    assert.ok(second.y - first.y > (first.height + second.height) / 2);
+    assert.ok(graph.lines.some(({ id, suggested }) => id === connectionId(first.seed.id, second.seed.id) && !suggested));
+  }
 });
 
 test('Studio preferences and reflections round-trip without requiring new fields in old gardens', () => {
