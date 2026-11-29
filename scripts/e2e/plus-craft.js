@@ -1,8 +1,10 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { makeConnection } = require('../../src/data/gardenModel.ts');
 const { emptyStoreV3 } = require('../../src/data/gardenV3Model.ts');
 const { buildPlusExample } = require('../../src/data/plusExample.ts');
+const { buildSeed } = require('../../src/domain/gardenCommands.ts');
 
 const url = process.env.COMPARISON_URL || 'http://127.0.0.1:8104/';
 const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
@@ -50,17 +52,36 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('庭の全体図を開く').click();
     const branches = page.getByTestId('studio-atlas-branches');
     const rainBranch = branches.getByRole('button', { name: '「雨の日の音」のまとまりを開く' });
+    const walkBranch = button('「散歩で見つけたもの」のまとまりを開く');
     await rainBranch.getByText('写真を一枚選ぶ → 一日の便り').waitFor();
-    await button('「散歩で見つけたもの」のまとまりを開く').getByText('56件', { exact: true }).waitFor();
+    await walkBranch.getByText('56件', { exact: true }).waitFor();
     assert.equal(await branches.getByRole('button').count(), 2);
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      const [center, left, track, right] = await Promise.all([
+        page.getByTestId('studio-atlas-origin').boundingBox(), rainBranch.boundingBox(),
+        branches.getByTestId('studio-atlas-track').boundingBox(), walkBranch.boundingBox(),
+      ]);
+      assert.ok(center && left && track && right);
+      assert.equal(left.y, right.y, 'the first two branches share a level');
+      assert.ok(Math.abs(center.x + center.width / 2 - track.x - track.width / 2) < 1);
+      assert.ok(left.x >= 0 && right.x + right.width <= width && left.x + left.width <= track.x && track.x + track.width <= right.x);
+      assert.ok([left, right].every(({ width, height }) => width >= 44 && height >= 44));
+      assert.equal(await branches.getByTestId('studio-atlas-track').locator('path').count(), 2);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
     await shot('craft-map');
     await button('別のまとまり 4件を見る').click();
     await button('「小さな遊びの入口」のまとまりを開く').waitFor();
     await button('「線でつながっていないメモ」のまとまりを開く').waitFor();
     await button('全体図のはじめへ戻る').click();
     await rainBranch.click();
-    await button('一日の便り、つながり1件').click();
+    await button('「一日の便り」までの経路を見る').click();
     const route = page.getByTestId('studio-atlas-route');
+    const routeBox = await route.boundingBox();
+    const noteBox = await heading('一日の便り').boundingBox();
+    assert.ok(routeBox && noteBox && routeBox.y < noteBox.y, 'the route is shown before the note');
     for (const item of ['散歩の記録', '思い出を呼び戻す手がかり', '雨の日の音', '同じ散歩を音と写真で記録した', '写真を一枚選ぶ', '便りに写真を添える', '一日の便り']) {
       await route.getByText(item, { exact: true }).waitFor();
     }
@@ -324,6 +345,41 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     assert.deepEqual((await read()).atelierSuggestions, saved.atelierSuggestions);
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
-    console.log('PASS 64-note discovery, distinct draws and keyboard comparison, chosen work and its sources after reload, and the draft AI entry');
+    await checkManyAtlasBranches(browser);
+    console.log('PASS responsive branch diagram, long routes and returning to added branches, workbench, saved work and its sources');
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });
+
+async function checkManyAtlasBranches(browser) {
+  const page = await browser.newPage({ viewport: { width: 320, height: 568 }, locale: 'ja-JP' });
+  try {
+    const { seeds, connections } = buildPlusExample(8);
+    const center = seeds[0];
+    for (let i = 1; i <= 9; i++) {
+      const branch = buildSeed(`test-branch-${i}`, { title: `別の枝 ${i}`, body: `第${i}の枝にあるメモ。`, tags: [] }, center.createdAt);
+      const leaf = buildSeed(`test-leaf-${i}`, { title: `その先 ${i}`, body: `第${i}の枝をたどった先にあるメモ。`, tags: [] }, center.createdAt);
+      seeds.push(branch, leaf);
+      connections.push(makeConnection(center.id, branch.id, 'manual', center.createdAt), makeConnection(branch.id, leaf.id, 'manual', center.createdAt));
+    }
+    await page.addInitScript(({ key, data }) => localStorage.setItem(key, JSON.stringify(data)), { key, data: { ...emptyStoreV3(), seeds, connections } });
+    await page.goto(url);
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('無料と Plus を比較').click();
+    await page.getByRole('switch', { name: 'Plus を試す' }).click();
+    await button('庭の全体図を開く').click();
+    const nodes = page.getByTestId('studio-atlas-branches').getByRole('button');
+    assert.equal(await nodes.count(), 6);
+    await button('ほかのまとまりを表示').click();
+    assert.equal(await nodes.count(), 10);
+    const entry = nodes.last();
+    const label = await entry.getAttribute('aria-label');
+    await entry.click();
+    await button('全体図のはじめへ戻る').click();
+    await page.waitForFunction((label) => document.activeElement?.getAttribute('aria-label') === label, label);
+    assert.equal(await nodes.count(), 10);
+    const box = await entry.boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height <= 568);
+  } finally {
+    await page.close();
+  }
+}
