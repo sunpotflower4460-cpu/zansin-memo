@@ -12,7 +12,7 @@ export const plusMapPatterns = [
 export type PlusMapPattern = typeof plusMapPatterns[number]['id'];
 
 export const plusGuide = [
-  { id: 'map', title: 'マインドマップ', detail: '保存した線をたどる。全体図で遠くのメモまで見渡す。', icon: 'git-network-outline' },
+  { id: 'map', title: 'マインドマップ', detail: 'メモを選んで枝の先を開く。全体図では枝ごとにたどれる。', icon: 'git-network-outline' },
   { id: 'stars', title: '星座', detail: '話題ごとに集まったメモを、一節から読む。', icon: 'sparkles-outline' },
   { id: 'connect', title: 'つなぐ', detail: '2枚の一節を比べて、共通する言葉や手がかりを見つける。', icon: 'link-outline' },
   { id: 'atelier', title: 'アトリエ', detail: '一節を素材にして案をつくる。気になる案は別案を引ける。', icon: 'construct-outline' },

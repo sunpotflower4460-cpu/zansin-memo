@@ -6,7 +6,7 @@ import type { StudioPlacement, StudioPreferences } from '../domain/plus/contract
 import type { Suggestion } from '../domain/plus/insights';
 import type { MapIndex } from '../domain/plus/map';
 import { radialGroups } from '../domain/plus/studioAtlas';
-import { radialNeighbors } from '../domain/plus/studioGraph';
+import { radialBranch, radialNeighbors } from '../domain/plus/studioGraph';
 import type { Seed } from '../domain/types';
 import { showConfirm } from '../utils/confirm';
 import { triggerSuccessFeedback } from '../utils/feedback';
@@ -82,6 +82,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const layout = editing ? 'radial' : preferList && requestedLayout === 'radial' ? 'list' : requestedLayout;
   const selected = editing && arrangement ? index.byId.get(arrangement.selectedId) ?? center : mapSelection;
   const [expandedViews, setExpandedViews] = React.useState<string[]>(() => startExpanded ? [JSON.stringify(['garden', center.id])] : []);
+  const [openBranches, setOpenBranches] = React.useState<ReadonlyMap<string, string>>(() => new Map());
   const viewKey = preview?.kind ?? 'garden';
   const depthKey = JSON.stringify([viewKey, center.id]);
   const expandedInMap = expandedViews.includes(depthKey);
@@ -105,6 +106,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const atlasButton = React.useRef<View>(null);
   const moreButton = React.useRef<View>(null);
   const foldedButton = React.useRef<View>(null);
+  const openBranchButton = React.useRef<View>(null);
+  const closeBranchButton = React.useRef<View>(null);
   const endArrangeButton = React.useRef<View>(null);
   const wasEditing = React.useRef(false);
   const restoreFocus = React.useRef<View>(null);
@@ -113,10 +116,19 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const routeVia = savedBranch?.center === center.id && savedBranch.to === selected.id &&
     index.adjacent.get(center.id)?.has(savedBranch.from) && index.adjacent.get(savedBranch.from)?.has(savedBranch.to) ? savedBranch.from : undefined;
   const routeTarget = routeVia && savedBranch?.to;
+  const canOpenBranch = layout === 'radial' && !editing && !preview;
+  const storedBranchId = canOpenBranch ? openBranches.get(center.id) : undefined;
+  const branchNotes = React.useMemo(() => storedBranchId ? radialBranch(index, center.id, storedBranchId) : [], [center.id, index, storedBranchId]);
+  const branchId = branchNotes.length ? storedBranchId : undefined;
+  const branch = branchId ? index.byId.get(branchId) : undefined;
+  const offeredBranch = React.useMemo(() => canOpenBranch && selected.id !== branchId ? radialBranch(index, center.id, selected.id).length : 0,
+    [branchId, canOpenBranch, center.id, index, selected.id]);
+  const showBeyond = expanded || !!branchId;
   const neighborhood = React.useMemo(() => {
     const current = radialNeighbors(index, center);
+    if (branchNotes.length) return { ...current, second: branchNotes };
     return routeTarget ? { ...current, second: current.second.map((entry) => entry.id === routeTarget ? { ...entry, via: routeVia } : entry) } : current;
-  }, [center, index, routeTarget, routeVia]);
+  }, [branchNotes, center, index, routeTarget, routeVia]);
   const branches = React.useMemo(() => preview ? undefined : radialGroups(index, center.id, neighborhood), [center.id, index, neighborhood, preview]);
   const secondary = React.useMemo(() => new Map(neighborhood.second.map(({ id, via }) => [id, via])), [neighborhood.second]);
   const edgeNotes = React.useMemo(() => savedRelations(index.edges, selected.id), [index.edges, selected.id]);
@@ -136,7 +148,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   }, [center.id, expanded, hints, index.byId, index.edges, neighborhood, preview]);
   const hiddenNotes = React.useMemo(() => nearby.ids.filter((id) => !visibleNotes.has(id)), [nearby.ids, visibleNotes]);
   const pending = hints.find(({ to }) => to.id === selected.id);
-  const viaId = (expanded || layout !== 'radial') ? routeVia ?? secondary.get(selected.id) : undefined;
+  const viaId = (showBeyond || layout !== 'radial') ? (branchId ? secondary.get(selected.id) : routeVia ?? secondary.get(selected.id)) : undefined;
   const via = viaId ? index.byId.get(viaId) : undefined;
   const directlyLinked = index.adjacent.get(center.id)?.has(selected.id);
   const path = !pending && !atCenter && (directlyLinked || via) ? [center, ...(via ? [via] : []), selected] : undefined;
@@ -225,7 +237,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       setArrangement((before) => before && before.selectedId !== id ? { ...before, selectedId: id } : before);
       return;
     }
-    if (layout === 'radial' && !expanded && secondary.has(id)) setDepth(true);
+    if (layout === 'radial' && !showBeyond && secondary.has(id)) setDepth(true);
     onSelect(id);
     const suggestion = hints.find(({ to }) => to.id === id);
     if (suggestion) onReview(suggestion);
@@ -255,6 +267,21 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   function toggleDepth() {
     if (expanded && via && !pending) chooseNode(center.id);
     setDepth(!expanded);
+  }
+
+  function changeBranch(nextId?: string) {
+    setOpenBranches((before) => {
+      const next = new Map(before);
+      next.delete(center.id);
+      if (nextId) {
+        if (next.size >= 32) next.delete(next.keys().next().value!);
+        next.set(center.id, nextId);
+      }
+      return next;
+    });
+    if (nextId) setFitRequest((value) => value + 1);
+    else if (branchId) onSelect(branchId);
+    requestAnimationFrame(() => focusControl(nextId ? closeBranchButton.current : openBranchButton.current));
   }
 
   async function connectSelected(target: string, reason: string) {
@@ -304,8 +331,9 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         {!compact && fontScale <= 1.25 && <Text style={[studioStyles.muted, styles.layoutHint]}>{layoutHints[layout]}</Text>}
       </View>}
       {layout !== 'list' && <View style={[styles.diagram, layout !== 'radial' && styles.hidden]}><StudioMapCanvas
-        index={index} center={center} selected={selected.id} emphasisId={preview?.emphasisId ?? routeVia} routeVia={expanded ? routeVia : undefined} palette={settings.palette}
+        index={index} center={center} selected={selected.id} emphasisId={preview?.emphasisId ?? routeVia} routeVia={viaId} palette={settings.palette}
         viewKey={editing ? 'arrangement' : viewKey} neighborhood={neighborhood} fitRequest={fitRequest}
+        branch={branch ? { id: branch.id, title: toSeedSnippet(branch, 55), onClose: () => changeBranch(), button: closeBranchButton } : undefined}
         back={editing ? undefined : back} onDepth={neighborhood.second.length ? toggleDepth : undefined} moreButton={moreButton} foldedButton={foldedButton}
         fullScreen={editing ? undefined : { active: immersive, label: fullScreenLabel, onPress: toggleFullScreen }}
         placement={editing && arrangement ? arrangement.points : placement}
@@ -315,10 +343,10 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         onAtlas={!editing && !preview ? () => open('atlas', atlasButton.current) : undefined} atlasButton={atlasButton}
         groups={branches} onMore={(visibleIds, groupId) => {
           setVisibleNotes(new Set(visibleIds));
-          setBranchStart(groupId);
+          setBranchStart(groupId ?? branches?.find(({ anchorId }) => anchorId === branchId)?.id);
           setNearbyFilter('hidden');
           open('nearby', groupId ? foldedButton.current : moreButton.current);
-        }} suggestions={hints} expanded={expanded} onSelect={chooseNode} />
+        }} suggestions={hints} expanded={showBeyond} onSelect={chooseNode} />
       </View>}
       {(settings.layout === 'constellation' || layout === 'constellation') && <View style={[styles.diagram, layout !== 'constellation' && styles.hidden]}>
         <StudioConstellations index={index} centerId={center.id} palette={settings.palette}
@@ -362,6 +390,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
           <DockButton {...primary} primary focusRef={atCenter && neighbors.length ? relationButton : undefined} />
           <DockButton label="原文を開く" text="原文" icon="document-text-outline" focusRef={readButton}
             onPress={() => onRead(selected.id, () => focusControl(readButton.current))} />
+          {offeredBranch > 0 && <DockButton label={`「${toSeedSnippet(selected, 55)}」の枝を開く。${offeredBranch}件`} text={`枝 +${offeredBranch}`}
+            icon="git-branch-outline" focusRef={openBranchButton} onPress={() => changeBranch(selected.id)} />}
           {!preview && !atCenter && <DockButton label="このメモからつなぐ" text="つなぐ" icon="git-branch-outline" focusRef={connectButton}
             onPress={() => open('connect', connectButton.current)} />}
         </View>

@@ -8,6 +8,7 @@ import { buildMatchExcerpt, toSeedSnippet } from '../utils/seedText';
 import { focusControl } from './PlusUI';
 import { StudioAtlasMindMap } from './StudioAtlasMindMap';
 import { atlasOverviewBatch, StudioAtlasOverview } from './StudioAtlasOverview';
+import { StudioAtlasOutline } from './StudioAtlasOutline';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
 import { StudioNoteList } from './StudioNoteList';
 import { StudioAction, StudioSegments, studioColors, studioStyles } from './StudioUI';
@@ -203,7 +204,8 @@ export function StudioAtlas({ index, centerId, view, onView, onFocus, onRead, ma
         <Text style={styles.sectionCount}>{index.live.length}件</Text>
       </View>
       <StudioNoteList index={index} selected={picked ?? ''} details={listDetails} onPick={pick}
-        hint="メモの内容と経路を確認します" mapLabel="メモを開く" />
+        hint="メモの内容と経路を確認します" mapLabel="メモを開く"
+        browse={<StudioAtlasOutline index={index} centerId={centerId} atlas={atlas} onPick={pick} />} />
     </View>}
     {group && <View style={[styles.rows, selected && styles.hidden]}>
       <View style={styles.section}>

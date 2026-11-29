@@ -187,6 +187,18 @@ Plusの主役は、目で理解できる地図の品質と、見えていなか�
 
 現在のthemeは明色の定義であり、ダークテーマ実装済みとは扱わない。初回はアプリ全体の外観方針と揃え、OSが暗色でも背景・入力欄・文字の一部だけが反転して読めなくならないことを確認する。暗色テーマを追加する場合は背景・文字・線・紙面を一組のトークンとして設計し、明暗の両方で同じ意味と操作性を検証する。無料版の暗色・文字拡大に関する不具合も同時に直す。
 
+### 6.2 他のマインドマップに学んだ枝の操作
+
+各アプリの公式ガイドから、枝が増えたときに使える操作と、タップだけで使う際の入口を確認した。
+
+| 確認した操作 | きざしでの使い方 |
+|---|---|
+| XmindとMiroは、枝を折りたたむと隠れた件数を表示し、その数から開き直せる。[Xmind](https://xmind.com/user-guide/fold-unfold-subtopic-new) · [Miro](https://help.miro.com/hc/en-us/articles/360017730753-Mind-map) | メモを選んだとき、その先に中心から2つ先のメモがあれば「枝 +N」を操作欄に出す。枝の入口と、その先までの線を図で強調する。 |
+| MindNodeは他の枝を薄くして図の文脈を残す。SimpleMindは対象の枝に絞れ、横断リンクを含める選択肢がある。[MindNode](https://www.mindnode.com/support/guides/focus-mode) · [SimpleMind](https://simplemind.eu/faq/autofocus/) | 元の中心と周囲のカードを残す。複数の道があるメモも、選んだ枝からの直結を使って表示する。「枝をたたむ」で元の倍率と位置に戻る。 |
+| MindNodeとMindMeisterは、図と開閉できるアウトラインを用意している。[MindNode](https://www.mindnode.com/support/guides/outlining) · [MindMeister](https://support.mindmeister.com/hc/en-us/articles/360017500140-View-and-Edit-Your-Mind-Map-as-a-Bulleted-Outline) | 全体図の「一覧」では、枝を開くと、その先のメモをたどる順に並べる。検索欄に入力すれば、閉じている枝や別のまとまりのメモも探せる。 |
+
+全体から関心のある部分に絞り、必要なところだけ詳しく見るという考え方を、画面を切り替えずに枝を開く操作に応用した。きざしの線は双方向なので、一覧の字下げは中心からの経路を示す。枝の開閉や一覧の操作は表示にだけ適用する。[Shneiderman](https://www.cs.umd.edu/users/ben/papers/Shneiderman1996eyes.pdf) · [Furnas](https://doi.org/10.1145/22627.22342)
+
 ## 7. 多量データと線の混雑
 
 保存件数、接続件数、同時描画件数を分ける。読みやすさのために表示を絞っても、存在する記録や関係を消えたように扱わない。

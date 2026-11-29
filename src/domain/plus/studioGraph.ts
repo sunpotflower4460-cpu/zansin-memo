@@ -124,6 +124,13 @@ export function radialNeighbors(index: MapIndex, center: Seed): RadialNeighborho
   return { direct: branches, second };
 }
 
+export function radialBranch(index: MapIndex, centerId: string, branchId: string): RadialNeighbor[] {
+  const direct = index.adjacent.get(centerId);
+  if (!direct?.has(branchId)) return [];
+  return [...index.adjacent.get(branchId) ?? []].filter((id) => id !== centerId && !direct.has(id))
+    .map((id) => ({ id, via: branchId }));
+}
+
 function mapColumns(index: MapIndex, direct: string[], hints: readonly string[], second: RadialNeighbor[], perSide: number, focus?: string, reveal?: string) {
   const revealed = second.find(({ id }) => id === reveal);
   const primaryIds = new Set([...direct, ...hints]);
@@ -159,18 +166,33 @@ function mapColumns(index: MapIndex, direct: string[], hints: readonly string[],
   return columns;
 }
 
+function branchColumns(direct: string[], second: RadialNeighbor[], branchId: string, perSide: number, selectedId?: string): RadialNeighbor[][] {
+  const branchSide = direct.indexOf(branchId) % 2;
+  const selected = second.find(({ id }) => id === selectedId);
+  const children = selected ? [selected, ...second.filter(({ id }) => id !== selectedId)] : second;
+  const branch = [{ id: branchId }, ...children.slice(0, perSide - 1)];
+  const siblings = direct.filter((id) => id !== branchId);
+  const other = selectedId && siblings.includes(selectedId) ? [selectedId, ...siblings.filter((id) => id !== selectedId)] : siblings;
+  const visible = other.slice(0, perSide).map((id) => ({ id }));
+  return branchSide === 0 ? [branch, visible] : [visible, branch];
+}
+
 export function radialGraph(index: MapIndex, center: Seed, { width, height }: Size, suggestions: readonly Suggestion[], expanded: boolean,
-  emphasisId?: string, selectedId?: string, neighborhood = radialNeighbors(index, center), overviewScale = 1): StudioGraph {
+  emphasisId?: string, selectedId?: string, neighborhood = radialNeighbors(index, center), { overviewScale = 1, branchId }: {
+    overviewScale?: number; branchId?: string;
+  } = {}): StudioGraph {
   const direct = new Set(neighborhood.direct);
+  const focused = branchId && direct.has(branchId) ? branchId : undefined;
   const hints = suggestions.filter(({ from, to }) => from.id === center.id && index.byId.has(to.id) && !direct.has(to.id));
   const hintIds = new Set(hints.map(({ to }) => to.id));
-  const second = expanded ? neighborhood.second.filter(({ id }) => !hintIds.has(id)) : [];
+  const second = expanded ? neighborhood.second.filter(({ id, via }) => !hintIds.has(id) && (!focused || via === focused)) : [];
   const centerY = (height - 4) / 2;
   const available = Math.max(0, Math.min(centerY - 76, height - 77 - centerY));
   const overview = overviewScale < 1;
   const perSide = Math.min(overview ? 5 : 4, 1 + Math.floor(available * 2 / (overview ? 48 : 54)));
-  let columns = mapColumns(index, neighborhood.direct, [...hintIds], second, perSide, emphasisId);
-  if (selectedId && selectedId !== center.id && !columns.some((column) => column.some(({ id }) => id === selectedId)) &&
+  let columns = focused ? branchColumns(neighborhood.direct, second, focused, perSide, selectedId)
+    : mapColumns(index, neighborhood.direct, [...hintIds], second, perSide, emphasisId);
+  if (!focused && selectedId && selectedId !== center.id && !columns.some((column) => column.some(({ id }) => id === selectedId)) &&
       (direct.has(selectedId) || hintIds.has(selectedId) || second.some(({ id }) => id === selectedId))) {
     columns = mapColumns(index, neighborhood.direct, [...hintIds], second, perSide, emphasisId, selectedId);
   }
