@@ -17,10 +17,13 @@
 | バージョン | 1.0.0。ビルド番号はアップロードする EAS ビルドで確認 |
 | 対応 | iOS 15.1以降の iPhone、縦向き |
 | 価格 | 無料。アプリ内課金なし |
-| サポートURL | 公開できる実連絡先を掲載したサポートページのURL |
+| サポートURL | https://github.com/sunpotflower4460-cpu/zansin-memo/blob/main/docs/support.md |
 | プライバシーポリシーURL | https://github.com/sunpotflower4460-cpu/zansin-memo/blob/main/docs/privacy-policy.md |
+| 著作権 | 2026 Yoshirou Ueki |
 
-著作権者の正式表記、審査連絡先、配信国・地域、配信開始方法はアカウント担当者が確定します。現行のアプリは、ログインなしで閲覧できる GitHub Issues を開きます。投稿には GitHub アカウントが必要です。Apple のサポートURLには、利用者が連絡できる実際のメールアドレスなどを掲載したページが必要です。公開用の連絡先を [ポリシーのお問い合わせ欄](privacy-policy.md#7-お問い合わせ) または別のサポートページに掲載し、そのURLをストア情報と `src/config/appInfo.ts` に反映してください。 [App Store Connect の入力項目](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
+**提出前に必要:** [サポートページ](support.md)の連絡先は未記入です。Apple はサポートURLの先に、利用者が実際に連絡できる情報（住所・メールアドレス・電話番号など）を求めます。公開してよい連絡先を `<!-- contact:start -->` と `<!-- contact:end -->` の間に記載し、`main` へ反映してからサポートURLを開いて確認します。 [App Store Connect の入力項目](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
+
+審査連絡先、配信国・地域、配信開始方法はアカウント担当者が確定します。
 
 ### プロモーションテキスト
 
@@ -82,7 +85,14 @@ No sign-in or purchase is required. Tap the 「書く」 tab to write a memo and
 
 ## スクリーンショット
 
-[提出用 PNG](store-screenshots/) を表の順で使います。通常の iOS Release アプリを iPhone 17 Pro シミュレータ（1206×2622 px、縦向き）で撮影した、日本語用の画像です。メモは架空です。App Store Connect の「iPhone with Dynamic Island（medium display）」の枠に登録します。 [Apple のスクリーンショット仕様](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)
+日本語用の画像を2サイズ用意しています。いずれも通常の iOS Release アプリを縦向きで撮影し、メモは架空です。同じファイル名を表の順で使います。 [Apple のスクリーンショット仕様](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications)
+
+| フォルダ | 撮影 | App Store Connect の枠 |
+|---|---|---|
+| [store-screenshots/](store-screenshots/) | iPhone 17 Pro、1206×2622 px | iPhone with Dynamic Island（medium display） |
+| [store-screenshots/large/](store-screenshots/large/) | iPhone 17 Pro Max、1320×2868 px | iPhone with Dynamic Island（large display） |
+
+11月30日時点の仕様ページは、必須サイズの一覧では medium を挙げる一方、Face ID（large display）の表では Dynamic Island の large がない場合にその画像を必須としています。両サイズを登録します。
 
 | ファイル | 画面 |
 |---|---|
@@ -101,6 +111,7 @@ No sign-in or purchase is required. Tap the 「書く」 tab to write a memo and
    ```sh
    npm ci
    npm run check
+   npm run check:store -- --online
    npx --yes eas-cli@27.11.0 login
    npx --yes eas-cli@27.11.0 init
    npm run build:ios
