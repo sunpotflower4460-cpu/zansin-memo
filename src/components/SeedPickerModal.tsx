@@ -4,7 +4,8 @@ import { FlatList, Modal, StyleSheet, Text, TextInput, View } from 'react-native
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Seed } from '../domain/types';
 import { theme } from '../styles/theme';
-import { normalizeSearchText, toSeedSnippet } from '../utils/seedText';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
+import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { formatRelativeDay } from '../utils/seedUtils';
 import { AnimatedPressable } from './AnimatedPressable';
 import { GrowthBadge } from './GrowthBadge';
@@ -46,14 +47,14 @@ export function SeedPickerModal({
     if (!q) {
       return sorted;
     }
-    return sorted.filter((seed) => normalizeSearchText(`${seed.title ?? ''} ${seed.body} ${seed.tags.join(' ')}`).includes(q));
+    return sorted.filter((seed) => searchableText(seed).includes(q));
   }, [candidates, query]);
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <View style={styles.header}>
-          <Text style={styles.title} accessibilityRole="header">
+          <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>
             {title}
           </Text>
           <AnimatedPressable
@@ -63,10 +64,10 @@ export function SeedPickerModal({
             accessibilityRole="button"
             accessibilityLabel="選び終わる"
           >
-            <Text style={styles.doneText}>完了</Text>
+            <Text style={styles.doneText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>完了</Text>
           </AnimatedPressable>
         </View>
-        <Text style={styles.caption}>{caption}</Text>
+        <Text style={styles.caption} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>{caption}</Text>
 
         <View style={styles.searchWrap}>
           <Ionicons name="search-outline" size={18} color={theme.colors.textSoft} />
@@ -74,6 +75,7 @@ export function SeedPickerModal({
             value={query}
             onChangeText={setQuery}
             style={styles.searchInput}
+            maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}
             placeholder="言葉で探す"
             placeholderTextColor={theme.colors.placeholder}
             returnKeyType="search"
@@ -139,8 +141,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: theme.spacing.sm,
   },
   title: {
+    flexShrink: 1,
     fontSize: theme.typography.title - 4,
     fontWeight: '700',
     fontFamily: theme.fonts.serif,

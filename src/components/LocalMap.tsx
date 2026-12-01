@@ -12,6 +12,9 @@ import { AnimatedPressable } from './AnimatedPressable';
 
 export const MAP_NEIGHBOR_LIMIT = 6;
 
+/** 地図の枠は固定の寸法なので、文字の拡大に上限を置く。全文は「リスト」で拡大して読める。 */
+const MAP_TEXT_SCALE_LIMIT = 1.2;
+
 type LocalMapProps = {
   center: Seed;
   /** 表示するつながり先（上限は呼び出し側で決める）。 */
@@ -58,8 +61,8 @@ export function LocalMap({ center, neighbors, selectedId, onSelect }: LocalMapPr
       })}
 
       <View style={[styles.centerNode, { left: cx - CENTER_W / 2, top: cy - CENTER_H / 2 }]} accessible accessibilityLabel={`いま見ているメモ。${toSeedSnippet(center, 40)}`}>
-        <Text style={styles.centerLabel}>いま見ているメモ</Text>
-        <Text style={styles.centerText} numberOfLines={3}>
+        <Text maxFontSizeMultiplier={MAP_TEXT_SCALE_LIMIT} style={styles.centerLabel}>いま見ているメモ</Text>
+        <Text maxFontSizeMultiplier={MAP_TEXT_SCALE_LIMIT} style={styles.centerText} numberOfLines={3}>
           {toSeedSnippet(center, 40)}
         </Text>
       </View>
@@ -79,10 +82,10 @@ export function LocalMap({ center, neighbors, selectedId, onSelect }: LocalMapPr
             accessibilityHint={selected ? 'もう一度タップすると選択を解除します' : 'タップで内容を確認します'}
           >
             <Image source={stageImages[seed.growthState]} style={styles.nodeImage} accessibilityIgnoresInvertColors />
-            <Text style={styles.nodeText} numberOfLines={3}>
+            <Text maxFontSizeMultiplier={MAP_TEXT_SCALE_LIMIT} style={styles.nodeText} numberOfLines={3}>
               {toSeedSnippet(seed, 30)}
             </Text>
-            {selected ? <Text style={styles.selectedMark}>選択中</Text> : null}
+            {selected ? <Text maxFontSizeMultiplier={MAP_TEXT_SCALE_LIMIT} style={styles.selectedMark}>選択中</Text> : null}
           </AnimatedPressable>
         );
       })}

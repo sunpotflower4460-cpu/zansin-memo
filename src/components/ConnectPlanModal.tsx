@@ -4,6 +4,7 @@ import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Seed, SeedConnection } from '../domain/types';
 import { theme } from '../styles/theme';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
 import { findConnection } from '../utils/links';
 import { toSeedSnippet } from '../utils/seedText';
 import { AnimatedPressable } from './AnimatedPressable';
@@ -37,14 +38,14 @@ export function ConnectPlanModal({ visible, selected, connections, onConfirm, on
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={[styles.container, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-        <Text style={styles.title} accessibilityRole="header">
-          つなぎ方を選ぶ
-        </Text>
-        <Text style={styles.caption}>
-          中心にするメモから、ほかのメモへ線を引きます。選んだメモ同士は、自動では結びません。
-        </Text>
-
+        {/* 見出しと説明も一緒に送る。大きな文字で、選ぶ欄とボタンが押し出されないようにする。 */}
         <ScrollView contentContainerStyle={styles.body}>
+          <Text style={styles.title} accessibilityRole="header">
+            つなぎ方を選ぶ
+          </Text>
+          <Text style={styles.caption}>
+            中心にするメモから、ほかのメモへ線を引きます。選んだメモ同士は、自動では結びません。
+          </Text>
           <Text style={styles.label}>中心にするメモ</Text>
           {selected.map((seed) => {
             const isCenter = seed.id === center?.id;
@@ -78,6 +79,7 @@ export function ConnectPlanModal({ visible, selected, connections, onConfirm, on
         </ScrollView>
 
         <PrimaryButton
+          maxTextScale={FIXED_BAR_TEXT_SCALE}
           label={newCount > 0 ? `この${newCount}本の線を追加する` : 'すべてつながっています'}
           disabled={newCount === 0 || !center}
           onPress={() => center && onConfirm(center.id, targets.map((seed) => seed.id))}
@@ -89,7 +91,7 @@ export function ConnectPlanModal({ visible, selected, connections, onConfirm, on
           accessibilityRole="button"
           accessibilityLabel="やめる。メモは削除されません"
         >
-          <Text style={styles.cancelText}>やめる（メモは消えません）</Text>
+          <Text style={styles.cancelText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>やめる（メモは消えません）</Text>
         </AnimatedPressable>
       </View>
     </Modal>

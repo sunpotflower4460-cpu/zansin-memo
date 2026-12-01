@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../styles/theme';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
 import type { HelpContent } from '../utils/helpTexts';
 import { AnimatedPressable } from './AnimatedPressable';
 import { PrimaryButton } from './PrimaryButton';
@@ -13,6 +15,7 @@ type HelpButtonProps = {
 // 見出しの横に置く小さな「？」。タップすると、その画面の見かた・使いかたを短く説明する。
 export function HelpButton({ content }: HelpButtonProps) {
   const [open, setOpen] = React.useState(false);
+  const insets = useSafeAreaInsets();
 
   return (
     <>
@@ -27,22 +30,27 @@ export function HelpButton({ content }: HelpButtonProps) {
       </AnimatedPressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="説明を閉じる">
-          <Pressable style={styles.sheet} onPress={() => undefined} accessible={false}>
-            <View style={styles.titleRow}>
-              <Ionicons name="leaf-outline" size={20} color={theme.colors.primary} />
-              <Text style={styles.title} accessibilityRole="header">
-                {content.title}
-              </Text>
-            </View>
-            {content.lines.map((line) => (
-              <Text key={line} style={styles.line}>
-                {line}
-              </Text>
-            ))}
-            <PrimaryButton label="とじる" onPress={() => setOpen(false)} />
-          </Pressable>
-        </Pressable>
+        <View style={[styles.backdrop, { paddingTop: insets.top + theme.spacing.md, paddingBottom: insets.bottom + theme.spacing.md }]}>
+          {/* 背景は説明の後ろに敷くだけ。説明を包むと、VoiceOverで読めなくなり、長い説明も送れなくなる。 */}
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setOpen(false)} accessible={false} />
+          <View style={styles.sheet} accessibilityViewIsModal>
+            {/* 大きな文字では説明が画面に収まらないので送れるようにし、「とじる」は常に見せる。 */}
+            <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollBody}>
+              <View style={styles.titleRow}>
+                <Ionicons name="leaf-outline" size={20} color={theme.colors.primary} />
+                <Text style={styles.title} accessibilityRole="header">
+                  {content.title}
+                </Text>
+              </View>
+              {content.lines.map((line) => (
+                <Text key={line} style={styles.line}>
+                  {line}
+                </Text>
+              ))}
+            </ScrollView>
+            <PrimaryButton label="とじる" onPress={() => setOpen(false)} maxTextScale={FIXED_BAR_TEXT_SCALE} />
+          </View>
+        </View>
       </Modal>
     </>
   );
@@ -59,9 +67,13 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(43, 42, 38, 0.45)',
     justifyContent: 'center',
-    padding: theme.spacing.lg,
+    paddingHorizontal: theme.spacing.lg,
   },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  scrollBody: { gap: theme.spacing.sm },
   sheet: {
+    maxHeight: '100%',
+    flexShrink: 1,
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.xl,
     borderWidth: 1,
