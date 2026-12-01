@@ -35,6 +35,8 @@ export type WriterStatus = {
   /** lastGood の更新に失敗している（本保存は成功）。 */
   backupStale: boolean;
   deleting: boolean;
+  /** 下書きの書込みに失敗して、まだ端末に残せていない入力がある。 */
+  draftsUnsaved?: boolean;
 };
 
 type Scheduler = (fn: () => void, ms: number) => unknown;
@@ -48,7 +50,7 @@ export type WriterOptions = {
 };
 
 /** まだ保存先に書けたと確認できていない下書き。value が null なら「消す」。 */
-type UnsavedDraft = { value: Draft | null; seq: number; inFlight: boolean };
+type UnsavedDraft = { value: Draft | null; seq: number; inFlight: boolean; failed?: boolean };
 
 /** 書込みの応答が失敗だったとき、実際に反映されたか。unknown は読み直しもできなかった状態。 */
 type Confirmation = 'committed' | 'not_committed' | 'unknown';
@@ -125,7 +127,8 @@ export class GardenCommitWriter<TStore extends WritableGarden> {
   };
 
   private computeStatus(): WriterStatus {
-    return { pending: this.pending, lastFailure: this.lastFailure, backupStale: this.backupStale, deleting: this.deleting };
+    return { pending: this.pending, lastFailure: this.lastFailure, backupStale: this.backupStale, deleting: this.deleting,
+      draftsUnsaved: Array.from(this.unsavedDrafts.values()).some((entry) => entry.failed) };
   }
   private emit() {
     this.statusSnapshot = this.computeStatus();
@@ -156,6 +159,7 @@ export class GardenCommitWriter<TStore extends WritableGarden> {
         return result;
       } finally {
         this.releaseDrafts(clears, committed, generation);
+        if (committed && !command.id.startsWith('draft-')) this.retryUnsavedDrafts();
       }
     });
     this.tail = job.catch(() => undefined);
@@ -274,8 +278,15 @@ export class GardenCommitWriter<TStore extends WritableGarden> {
       return;
     }
     this.draftSeq += 1;
-    this.unsavedDrafts.set(id, { value: draft, seq: this.draftSeq, inFlight: false });
+    // 書けていない下書きは、続きを入力しても、書けるまで未保存のままにする。
+    this.unsavedDrafts.set(id, { value: draft, seq: this.draftSeq, inFlight: false, failed: this.unsavedDrafts.get(id)?.failed });
     this.scheduleDraftFlush();
+  }
+
+  /** 保存先が使えるようになったら、書けなかった下書きをもう一度書く。 */
+  private retryUnsavedDrafts(): void {
+    const waiting = Array.from(this.unsavedDrafts).some(([id, entry]) => !entry.inFlight && !this.heldDraftIds.has(id));
+    if (waiting && !this.deleting) this.scheduleDraftFlush();
   }
 
   private scheduleDraftFlush(): void {
@@ -330,11 +341,19 @@ export class GardenCommitWriter<TStore extends WritableGarden> {
       },
     }).then((result) => {
       for (const [id, sent] of batch) {
+        const current = this.unsavedDrafts.get(id);
+        if (!current) continue;
         // 書込み中に新しい入力が来ていたら、そちらを残す。
-        if (this.unsavedDrafts.get(id)?.seq !== sent.seq) continue;
-        if (result.ok) this.unsavedDrafts.delete(id);
-        else sent.inFlight = false;
+        if (current.seq !== sent.seq) current.failed = !result.ok;
+        else if (result.ok) this.unsavedDrafts.delete(id);
+        else {
+          current.inFlight = false;
+          current.failed = true;
+        }
       }
+      // 保存先が使えるようになったので、ほかの書けなかった下書きも書き直す。
+      if (result.ok && Array.from(this.unsavedDrafts.values()).some((entry) => entry.failed && !entry.inFlight)) this.scheduleDraftFlush();
+      this.emit();
       return result;
     });
     this.lastDraftJob = job;
@@ -352,8 +371,6 @@ export class GardenCommitWriter<TStore extends WritableGarden> {
       return { ok: false, detail: '削除を実行中です' };
     }
     this.deleting = true; // 新しい保存コマンドの受付を止める
-    this.generation += 1; // 旧世代のキューを無効にする
-    this.unsavedDrafts.clear();
     if (this.draftTimer !== undefined) {
       this.cancel(this.draftTimer);
       this.draftTimer = undefined;
@@ -363,10 +380,15 @@ export class GardenCommitWriter<TStore extends WritableGarden> {
     const marker = await (this.persistence.beginDeletion ?? beginDeletion)(this.storage, createId());
     if (!marker.ok) {
       // With verified markers, an unreadable acknowledgement leaves deletion unresolved.
-      this.deleting = this.persistence.beginDeletion !== undefined;
+      // markerが残っていれば次の起動で削除が再開するため、新しい保存は受け付けない。
+      this.deleting = this.persistence.beginDeletion !== undefined || (await this.markerMayExist());
+      // 削除が始まっていないなら、未保存の下書きは残して書き直す。
+      if (!this.deleting && this.unsavedDrafts.size > 0) this.scheduleDraftFlush();
       this.emit();
       return marker;
     }
+    this.generation += 1; // 旧世代のキューを無効にする
+    this.unsavedDrafts.clear();
     await this.tail; // 進行中の書込みが終わるのを待つ
     const finished = await this.persistence.finishDeletion(this.storage);
     if (!finished.ok) {
@@ -383,6 +405,14 @@ export class GardenCommitWriter<TStore extends WritableGarden> {
     this.deleting = false;
     this.emit();
     return { ok: true };
+  }
+
+  private async markerMayExist(): Promise<boolean> {
+    try {
+      return (await this.storage.getItem(KEYS.deletingMarker)) !== null;
+    } catch {
+      return true;
+    }
   }
 
   /** 削除の再試行（markerが残っているとき）。 */

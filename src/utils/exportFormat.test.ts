@@ -100,3 +100,11 @@ test('the text export includes when and why a flower bloomed', () => {
   assert.match(text, /花: 2026\/2\/1に咲いた — 返事が来た/);
 });
 
+
+test('the text export does not call a returned-to-seed thought a current sprout', () => {
+  const returned = store();
+  returned.seeds[0] = { ...returned.seeds[0], growthState: 'seed' };
+  const text = buildTextExport(returned);
+  assert.match(text, /前に書いた考え: 写真3枚にひと言を添えた近況便りが作れそう/);
+  assert.doesNotMatch(text, /できそうなこと（芽）/);
+});

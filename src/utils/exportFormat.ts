@@ -49,7 +49,10 @@ const NOTES = [
 ];
 
 /** 通常のテキスト書出し。非削除のメモと、つながり・芽・材料の意味を読める形で出す。削除済み材料の本文は出さない。 */
-export const buildTextExport = (store: Pick<GardenStoreV2, 'seeds' | 'connections'> & { storeVersion: 2 | 3 }): string => {
+export const buildTextExport = (
+  store: Pick<GardenStoreV2, 'seeds' | 'connections'> & { storeVersion: 2 | 3 },
+  notes: readonly string[] = NOTES,
+): string => {
   const live = store.seeds.filter((seed) => !seed.deletedAt);
   const byId = new Map<string, Seed>(store.seeds.map((seed) => [seed.id, seed]));
   const header = [
@@ -58,12 +61,22 @@ export const buildTextExport = (store: Pick<GardenStoreV2, 'seeds' | 'connection
     `メモの数: ${live.length}`,
     `つながり: ${store.connections.filter((c) => !byId.get(c.aSeedId)?.deletedAt && !byId.get(c.bSeedId)?.deletedAt).length}件`,
     `storeVersion: ${store.storeVersion}`,
-    ...NOTES,
+    ...notes,
     '='.repeat(40),
   ].join('\n');
 
   if (live.length === 0) {
     return `${header}\n\n（メモはまだありません）\n`;
+  }
+
+  // メモごとに全接続を探すと、件数が多いときに書き出しが止まったように見える。
+  const connectionsBySeed = new Map<string, typeof store.connections>();
+  for (const connection of store.connections) {
+    for (const id of new Set([connection.aSeedId, connection.bSeedId])) {
+      const list = connectionsBySeed.get(id);
+      if (list) list.push(connection);
+      else connectionsBySeed.set(id, [connection]);
+    }
   }
 
   const blocks = live.map((seed, index) => {
@@ -76,8 +89,10 @@ export const buildTextExport = (store: Pick<GardenStoreV2, 'seeds' | 'connection
     lines.push(meta.join(' · '));
 
     if (seed.synthesis) {
-      lines.push('', `  できそうなこと（芽）: ${seed.synthesis.statement}`);
-      if (seed.growthState === 'tree' && seed.bloom) {
+      // 種に戻した・保管したメモの文は、画面と同じく「前に書いた考え」と呼ぶ。
+      const current = seed.growthState === 'sprout' || seed.growthState === 'tree';
+      lines.push('', `  ${current ? 'できそうなこと（芽）' : '前に書いた考え'}: ${seed.synthesis.statement}`);
+      if ((seed.growthState === 'tree' || (seed.growthState === 'archived' && seed.archivedFrom === 'tree')) && seed.bloom) {
         lines.push(`  花: ${formatDate(seed.bloom.bloomedAt)}に咲いた${seed.bloom.note ? ` — ${seed.bloom.note}` : ''}`);
       }
       lines.push('  参考にしたメモ:');
@@ -92,8 +107,7 @@ export const buildTextExport = (store: Pick<GardenStoreV2, 'seeds' | 'connection
       lines.push('', '  （以前からの育ち状態。芽の文章は書かれていません）');
     }
 
-    const connected = store.connections
-      .filter((c) => c.aSeedId === seed.id || c.bSeedId === seed.id)
+    const connected = (connectionsBySeed.get(seed.id) ?? [])
       .map((c) => ({ connection: c, other: byId.get(c.aSeedId === seed.id ? c.bSeedId : c.aSeedId) }))
       .filter((item): item is { connection: typeof item.connection; other: Seed } => Boolean(item.other && !item.other.deletedAt));
     if (connected.length > 0) {

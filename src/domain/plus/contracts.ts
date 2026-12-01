@@ -100,7 +100,8 @@ const mapReturnContext = object({
   ]),
   scope, focus, layoutSnapshot, viewport, expandedGroupIds: ids, selectedSeedIds: ids, navigationTrail: ids,
   rangeSeedIds: ids.optional(), searchText: text.optional(), presentation: z.enum(['plot', 'list']).optional(), focusedControlId: id.optional(),
-  listScrollOffset: z.number().nonnegative().optional(),
+  // 以前の版が負の値を書いた保存データも読めるよう、読込時に 0 へ丸める。
+  listScrollOffset: z.number().transform((value) => Math.max(0, value)).optional(),
 });
 
 const atelierProject = object({
