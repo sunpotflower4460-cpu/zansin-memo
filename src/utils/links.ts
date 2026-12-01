@@ -56,8 +56,19 @@ export const extractKeywords = (text: string): string[] => {
 };
 
 const normalizeTag = (tag: string): string => tag.normalize('NFKC').trim().toLowerCase();
-const seedKeywords = (seed: Seed): string[] =>
-  extractKeywords(`${seed.title ?? ''} ${seed.body} ${seed.synthesis?.statement ?? ''}`);
+// 長いメモ同士の総当たりで画面が止まらないよう、比べる言葉の数に上限を置く（本文の先頭から）。
+const CENTER_KEYWORD_LIMIT = 60;
+const OTHER_KEYWORD_LIMIT = 120;
+// メモは更新のたびに新しいオブジェクトになるので、取り出した言葉は使い回せる。
+const keywordCache = new WeakMap<Seed, string[]>();
+const seedKeywords = (seed: Seed): string[] => {
+  let words = keywordCache.get(seed);
+  if (!words) {
+    words = extractKeywords(`${seed.title ?? ''} ${seed.body} ${seed.synthesis?.statement ?? ''}`);
+    keywordCache.set(seed, words);
+  }
+  return words;
+};
 
 // 「読書」と「読書会」のように、片方がもう片方を含む言葉も共通とみなす（短いほうを共通の言葉として返す）。
 const sharedKeywords = (mine: string[], theirs: string[]): string[] => {
@@ -95,7 +106,7 @@ export const suggestLinks = (
 ): LinkSuggestion[] => {
   const limit = options.limit ?? 3;
   const linkedIds = new Set(getLinkedSeeds(seed, seeds, connections).map((linked) => linked.id));
-  const myWords = seedKeywords(seed);
+  const myWords = seedKeywords(seed).slice(0, CENTER_KEYWORD_LIMIT);
   const myTags = new Set(seed.tags.map(normalizeTag));
 
   const scored: Array<LinkSuggestion & { score: number }> = [];
@@ -107,7 +118,7 @@ export const suggestLinks = (
       continue;
     }
     const sharedTags = other.tags.filter((tag) => myTags.has(normalizeTag(tag)));
-    const sharedWords = sharedKeywords(myWords, seedKeywords(other));
+    const sharedWords = sharedKeywords(myWords, seedKeywords(other).slice(0, OTHER_KEYWORD_LIMIT));
     const score = sharedTags.length * 3 + sharedWords.length * 2;
     if (score < 2) {
       continue;

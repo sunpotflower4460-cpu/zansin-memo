@@ -3,6 +3,7 @@ import { AccessibilityInfo, Animated, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { TAB_BAR_CONTENT_HEIGHT, tabBarBottomPadding } from './AppTabBar';
 import { theme } from '../styles/theme';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
 import { motion } from '../utils/motion';
 
 type SaveToastProps = {
@@ -10,11 +11,15 @@ type SaveToastProps = {
   tone?: 'default' | 'error';
   /** タブバーの上に重ならないよう、表示位置を持ち上げる。 */
   aboveTabBar?: boolean;
+  /** 解決するまで残る案内は、画面の下に場所を取って置き、保存などの操作に重ねない。 */
+  inline?: boolean;
+  /** 読み上げる文。表示の言い回しだけが変わるときに、何度も読み上げないようにする。 */
+  spoken?: string;
 };
 
 const TOAST_GAP = 12;
 
-export function SaveToast({ message, tone = 'default', aboveTabBar = false }: SaveToastProps) {
+export function SaveToast({ message, tone = 'default', aboveTabBar = false, inline = false, spoken = message }: SaveToastProps) {
   const insets = useSafeAreaInsets();
   const bottom = aboveTabBar
     ? TAB_BAR_CONTENT_HEIGHT + tabBarBottomPadding(insets.bottom) + TOAST_GAP
@@ -37,35 +42,51 @@ export function SaveToast({ message, tone = 'default', aboveTabBar = false }: Sa
         useNativeDriver: true,
       }),
     ]).start();
-    // VoiceOver利用者にも結果が伝わるようにする。
-    AccessibilityInfo.announceForAccessibility(message);
-
     return () => {
       opacity.stopAnimation();
       translateY.stopAnimation();
     };
-  }, [opacity, translateY, message]);
+  }, [opacity, translateY, spoken]);
+
+  // VoiceOver利用者にも結果が伝わるようにする。
+  React.useEffect(() => {
+    AccessibilityInfo.announceForAccessibility(spoken);
+  }, [spoken]);
 
   return (
     <Animated.View
-      style={[styles.toast, tone === 'error' ? styles.errorToast : styles.defaultToast, { bottom, opacity, transform: [{ translateY }] }]}
+      style={[
+        styles.toast,
+        tone === 'error' ? styles.errorToast : styles.defaultToast,
+        // タブバーの無い画面では、下のホームインジケーターを避ける。
+        inline ? [styles.inline, { marginBottom: aboveTabBar ? 8 : Math.max(insets.bottom, 12) }] : [styles.floating, { bottom }],
+        { opacity, transform: [{ translateY }] },
+      ]}
       pointerEvents="none"
       accessibilityLiveRegion="polite"
     >
-      <Text style={[styles.text, tone === 'error' ? styles.errorText : styles.defaultText]}>{message}</Text>
+      <Text style={[styles.text, tone === 'error' ? styles.errorText : styles.defaultText]} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>{message}</Text>
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   toast: {
-    position: 'absolute',
     alignSelf: 'center',
-    maxWidth: '90%',
     borderRadius: theme.radius.full,
     paddingHorizontal: theme.spacing.lg,
     paddingVertical: 10,
+  },
+  floating: {
+    position: 'absolute',
+    maxWidth: '90%',
     ...theme.shadows.floating,
+  },
+  inline: {
+    alignSelf: 'stretch',
+    borderRadius: theme.radius.md,
+    marginHorizontal: theme.spacing.md,
+    marginTop: 8,
   },
   defaultToast: {
     backgroundColor: theme.colors.primary,

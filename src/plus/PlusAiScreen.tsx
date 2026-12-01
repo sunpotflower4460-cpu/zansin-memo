@@ -10,6 +10,7 @@ import { permissionFor } from '../domain/plus/proposalPrivacy';
 import { FixtureProposalTransport } from '../domain/plus/proposalTransport';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 import { Actions, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 
 const now = () => new Date().toISOString();
@@ -97,7 +98,7 @@ export function PlusAiScreen({ writer, centerId, scope, onBack, onMaterial, allo
     setBusy(true); setNotice('');
     try {
       const consent = await writer.run(requirePlusAccess(recordProposalConsent(request, now()), canRequest));
-      if (!consent.ok) { if (mounted.current) setNotice(consent.detail ?? '依頼を記録できませんでした'); return; }
+      if (!consent.ok) { if (mounted.current) setNotice(failureText(consent, '依頼を記録できませんでした')); return; }
       const input = confirmedProposalInput(writer.getSnapshot(), request.receipt.id, generation.current, now());
       if (!input) {
         await writer.run(cancelProposalRequest(request.receipt.id, now()));
@@ -113,7 +114,7 @@ export function PlusAiScreen({ writer, centerId, scope, onBack, onMaterial, allo
       await new Promise((resolve) => setTimeout(resolve, 330));
       const result = await writer.run(receiveProposals(input.requestId, raw, generation.current, now()));
       if (!mounted.current || generation.current !== request.receipt.contextGeneration) return;
-      if (!result.ok) { setNotice(result.detail ?? '候補を保存できませんでした。同じ依頼を再確認できます。'); return; }
+      if (!result.ok) { setNotice(failureText(result, '候補を保存できませんでした。同じ依頼を再確認できます。')); return; }
       chosen.current = undefined;
       setPlan(undefined);
       const received = writer.getSnapshot().aiRequestReceipts.find(({ id }) => id === request.receipt.id);
@@ -187,7 +188,7 @@ export function PlusAiScreen({ writer, centerId, scope, onBack, onMaterial, allo
         {proposal.evidence.map((evidence, i) => <Text key={i} selectable style={plusStyles.original}>「{evidence.quote}」</Text>)}
         {proposal.decision === 'pending' && <Actions>
           <PlusButton label="この候補をつなぐ" primary onPress={() => void writer.run(acceptProposal({ operationId: createId(), proposalId: proposal.id, at: now() }))
-            .then((result) => setNotice(result.ok ? 'つながりを保存しました' : result.detail ?? '保存できませんでした'))} />
+            .then((result) => setNotice(result.ok ? 'つながりを保存しました' : failureText(result, '保存できませんでした')))} />
           <PlusButton label="今回は見送る" onPress={() => void writer.run(dismissProposal(proposal.id, now()))} />
           {onMaterial && <PlusButton label="アトリエの材料にする" onPress={() => onMaterial(proposal.pair)} />}
         </Actions>}

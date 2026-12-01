@@ -3,7 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 // 和紙の質感。内容の上にごく薄く重ねるだけで、操作は妨げない。
 import paperTexture from './assets/paper.png';
 import * as React from 'react';
-import { ActivityIndicator, AppState, Image, Linking, Modal, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, KeyboardAvoidingView, Linking, Modal, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { AppLaunchIntro } from './src/components/AppLaunchIntro';
 import { AppTabBar } from './src/components/AppTabBar';
@@ -46,10 +46,13 @@ import { showConfirm } from './src/utils/confirm';
 import { tabLabels } from './src/utils/displayLabels';
 import { triggerSuccessFeedback, triggerWarningFeedback } from './src/utils/feedback';
 import { clearTemporaryExports, exportGarden } from './src/utils/exportUtils';
+import { inputMemory } from './src/utils/inputMemory';
 import { createId } from './src/utils/ids';
 import { PRIVACY_POLICY_URL, SUPPORT_URL } from './src/config/appInfo';
 import { buildTransformOutput, getLocalDateKey, pickTodaySeed, syncResurfacedSeed } from './src/utils/seedUtils';
 import { buildAdjacency, dismissKey } from './src/utils/links';
+import { appStorage } from './src/data/appStorage';
+import { useKeyboardHeight } from './src/utils/useKeyboardHeight';
 import { dismissedKeysFor, loadDismissed, saveDismissed } from './src/data/suggestionPrefs';
 
 if (Platform.OS !== 'web') {
@@ -90,11 +93,23 @@ type UndoInfo = {
   statement: string;
   materials: Array<{ seedId: string; sourcePart: 'body' | 'synthesis' }>;
   materialsChanged: boolean;
+  /** 芽は保存できたが、控えの更新に失敗した。帯の文で伝える（通知は帯の下に隠れる）。 */
+  backupFailed?: boolean;
+  /** 「元に戻す」の書込みに失敗した。帯の文で伝え、もう一度押せるようにする。 */
+  failed?: boolean;
+  /** 失敗した回の操作と下書きのID。再試行は同じ操作にして、実は書けていた場合を見分ける。 */
+  attempt?: { commandId: string; draftId: string; at: string };
 };
 
 const TRANSFORM_DOUBLE_TAP_GUARD_MS = 700;
 const BLOCKED_MESSAGE = '保存データを読み込めないため、変更を停止しています。データは消していません。';
+const BLOCKED_EXPORT_MESSAGE = '保存データを読み込めないため、書き出せません。データは消していません。アプリを削除せず、サポートへお問い合わせください。';
+const BLOCKED_DELETE_MESSAGE = '保存データを読み込めないため、アプリ内の削除を実行できません。データは消していません。';
+const DELETION_PENDING_MESSAGE = '削除が途中です。この間の入力は保存されません。アプリを開き直すと、削除の続きから再開します。';
+/** キーボードを出している間は、入力欄を狭めないよう短く伝える。 */
+const DRAFT_SAVE_FAILED_SHORT_MESSAGE = '書きかけを保存できていません。アプリを閉じないでください。';
 const SAVE_FAILED_MESSAGE = '保存できませんでした。入力は残っています。もう一度お試しください。';
+const SPROUT_BACKUP_FAILED_MESSAGE = '芽として保存しました（バックアップの更新だけ失敗しました）';
 const CLEAR_ALL_DATA_ALERT_TITLE = 'すべてのデータを削除しますか？';
 const CLEAR_ALL_DATA_ALERT_MESSAGE =
   '保存されたメモ・つながり・芽・下書き、復元用のコピー、アプリ内の一時書き出しファイルが削除されます。この操作は元に戻せません。';
@@ -113,8 +128,9 @@ const initialWriteDraft: WriteDraft = {
 };
 
 /** 書く画面の一回分の操作ID。復元・再試行で作り直さない。 */
-type WriteSession = { draftId: string; seedId: string; commandId: string };
-const newWriteSession = (): WriteSession => ({ draftId: createId(), seedId: createId(), commandId: createId() });
+type WriteSession = { draftId: string; seedId: string };
+// 再試行は同じ seedId で二重作成を防ぐ。操作IDは毎回作り、直した入力が反映されるようにする。
+const newWriteSession = (): WriteSession => ({ draftId: createId(), seedId: createId() });
 
 const isBlankDraft = (draft: WriteDraft) => draft.body.trim() === '' && draft.title.trim() === '' && draft.tags.trim() === '';
 
@@ -165,9 +181,12 @@ function CoreApp() {
   const seeds = store.seeds;
   const isReady = garden.phase.kind !== 'loading';
   const isBlocked = garden.phase.kind === 'blocked';
+  // 削除が途中のときは、データが残っているとは言えないので、別の案内にする。
+  const isDeletionPending = garden.status.deleting || (garden.phase.kind === 'blocked' && garden.phase.reason === 'deletion_incomplete');
   useHideNativeSplash(isReady);
   const [practiceOpen, setPracticeOpen] = React.useState(false);
   const [comparisonOpen, setComparisonOpen] = React.useState(false);
+  const comparisonCloseRef = React.useRef<() => void>(undefined);
   const [screen, setScreen] = React.useState<ScreenState>({ kind: 'home' });
   const [writeDraft, setWriteDraft] = React.useState(initialWriteDraft);
   /** 「メモを足す」の接続先（中心）。 */
@@ -191,19 +210,33 @@ function CoreApp() {
   const [undo, setUndo] = React.useState<UndoInfo | undefined>();
   /** 「今回は見送る」にした候補のペア（画面設定。次回起動後も残る）。 */
   const [dismissed, setDismissed] = React.useState<Set<string>>(new Set());
+  const dismissedKnownRef = React.useRef(false);
   const [stateFilter, setStateFilter] = React.useState<GrowthState | 'all'>('all');
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
   const [sortType, setSortType] = React.useState<'updated' | 'importance'>('updated');
   const [toastKey, setToastKey] = React.useState(0);
+  const keyboardHeight = useKeyboardHeight();
+  /** 下に出している案内の高さ。キーボード表示中の本文欄は、この分も空ける。 */
+  const [bannerHeight, setBannerHeight] = React.useState(0);
   const [toastMsg, setToastMsg] = React.useState('');
   /** 消えないエラー（保存失敗など）。成功するか、本人が閉じるまで残す。 */
   const [persistentError, setPersistentError] = React.useState('');
   const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const transformTapMapRef = React.useRef<Record<string, number>>({});
   const writeSessionRef = React.useRef<WriteSession | null>(null);
+  const [writeInputVersion, setWriteInputVersion] = React.useState(0);
+  /** 「書いてつなぐ」を押した画面。保存してつないだあと、戻る先にする。 */
+  const writeOriginRef = React.useRef<MainTab>('seeds');
   /** 書きかけの復元が終わるまで、空の入力欄を下書きへ反映しない（復元前の下書きを消さない）。 */
   const [draftsRestored, setDraftsRestored] = React.useState(false);
   const didStartupChecksRef = React.useRef(false);
+
+  /** 失敗の案内は、直前の成功の通知に隠れないようにして出す。 */
+  const showFailure = React.useCallback((msg: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToastMsg('');
+    setPersistentError(msg);
+  }, []);
 
   const showToast = React.useCallback((msg: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -216,20 +249,22 @@ function CoreApp() {
     if (!isBlocked) {
       return false;
     }
-    setPersistentError(BLOCKED_MESSAGE);
+    showFailure(isDeletionPending ? DELETION_PENDING_MESSAGE : BLOCKED_MESSAGE);
     return true;
-  }, [isBlocked]);
+  }, [isBlocked, isDeletionPending, showFailure]);
 
   /** 確定した結果だけを成功として扱う。失敗は消えない表示にして、入力を残す。 */
   const reportFailure = React.useCallback((result: Extract<CommitResult, { ok: false }>) => {
-    setPersistentError(
+    showFailure(
       result.reason === 'rejected' && result.detail === 'conflict'
         ? '別の更新が先に保存されました。入力は残っています。内容を確かめてからもう一度保存してください。'
         : result.reason === 'locked'
-          ? BLOCKED_MESSAGE
+          ? isDeletionPending
+            ? DELETION_PENDING_MESSAGE
+            : BLOCKED_MESSAGE
           : SAVE_FAILED_MESSAGE,
     );
-  }, []);
+  }, [isDeletionPending, showFailure]);
 
   const afterCommit = React.useCallback(
     (result: CommitResult, successMessage?: string): boolean => {
@@ -261,7 +296,7 @@ function CoreApp() {
     didStartupChecksRef.current = true;
 
     if (garden.phase.kind === 'blocked') {
-      setPersistentError(BLOCKED_MESSAGE);
+      setPersistentError(garden.phase.reason === 'deletion_incomplete' ? DELETION_PENDING_MESSAGE : BLOCKED_MESSAGE);
       return;
     }
     if (garden.phase.recoveredFromBackup) {
@@ -274,7 +309,6 @@ function CoreApp() {
       writeSessionRef.current = {
         draftId: restorable.id,
         seedId: restorable.plannedId ?? createId(),
-        commandId: createId(),
       };
       setWriteDraft({
         title: restorable.title ?? '',
@@ -284,7 +318,7 @@ function CoreApp() {
         growthState: 'seed',
         importance: restorable.importance ?? 3,
       });
-      setWriteTargetId(restorable.kind === 'add-memo' ? restorable.targetSeedId : undefined);
+      setWriteTargetId(restorable.targetSeedId);
       setWriteStandalone(Boolean(restorable.standalone));
     }
 
@@ -323,7 +357,8 @@ function CoreApp() {
     const draft: Draft = {
       id: session.draftId,
       kind: writeTargetSeed && !writeStandalone ? 'add-memo' : 'new',
-      targetSeedId: writeTargetSeed?.id,
+      // 単独で残す設定の間や、相手を削除している間も、選んだ接続先は覚えておく。
+      targetSeedId: writeTargetId,
       plannedId: session.seedId,
       body: writeDraft.body,
       title: writeDraft.title,
@@ -335,11 +370,15 @@ function CoreApp() {
       updatedAt: new Date().toISOString(),
     };
     garden.saveDraft(draft);
-  }, [writeDraft, writeTargetSeed, writeStandalone, isReady, isBlocked, draftsRestored]);
+  }, [writeDraft, writeTargetId, writeTargetSeed, writeStandalone, isReady, isBlocked, draftsRestored]);
 
+  /** 前面に戻ったときの日付。日付をまたいだら、見出しと今日の種を選び直す。 */
+  const [resumedDateKey, setResumedDateKey] = React.useState(getLocalDateKey);
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') {
+      if (state === 'active') {
+        setResumedDateKey(getLocalDateKey());
+      } else {
         void garden.flushDrafts();
       }
     });
@@ -349,7 +388,7 @@ function CoreApp() {
   // ---- 今日の種（再浮上の記録も writer を通す） ----
 
   const refreshTodaySeed = React.useCallback(() => {
-    const picked = pickTodaySeed(activeSeeds, activeConnections);
+    const picked = pickTodaySeed(activeSeeds, activeConnections, todaySeed?.seed.id);
     setTodaySeed(picked);
     setTodayKey(getLocalDateKey());
     if (!picked || isBlocked) {
@@ -363,7 +402,7 @@ function CoreApp() {
         score: picked.seed.resurfacingScore,
       }),
     );
-  }, [activeSeeds, activeConnections, garden, isBlocked]);
+  }, [activeSeeds, activeConnections, garden, isBlocked, todaySeed]);
 
   const displayedTodaySeed = React.useMemo(() => syncResurfacedSeed(todaySeed, activeSeeds), [todaySeed, activeSeeds]);
 
@@ -374,11 +413,13 @@ function CoreApp() {
     if (todayKey !== getLocalDateKey() || !displayedTodaySeed) {
       refreshTodaySeed();
     }
-  }, [displayedTodaySeed, isReady, isBlocked, todayKey, refreshTodaySeed]);
+  }, [displayedTodaySeed, isReady, isBlocked, todayKey, resumedDateKey, refreshTodaySeed]);
 
   // ---- 操作（確定してから成功を表示する） ----
 
   const resetWrite = () => {
+    // 入力欄を作り直す。変換中の文字が、消した後の欄へ遅れて戻るのを防ぐ。
+    setWriteInputVersion((version) => version + 1);
     writeSessionRef.current = null;
     setWriteDraft(initialWriteDraft);
     setWriteTargetId(undefined);
@@ -398,19 +439,23 @@ function CoreApp() {
     await garden.flushDrafts();
     const result = await garden.run(
       center
-        ? captureAndConnect({ commandId: session.commandId, seedId: session.seedId, input, centerId: center.id, now, draftId: session.draftId })
-        : captureSeed({ commandId: session.commandId, seedId: session.seedId, input, now, draftId: session.draftId }),
+        ? captureAndConnect({ commandId: createId(), seedId: session.seedId, input, centerId: center.id, now, draftId: session.draftId })
+        : captureSeed({ commandId: createId(), seedId: session.seedId, input, now, draftId: session.draftId }),
     );
     setWriteSaving(false);
 
     if (!afterCommit(result, center ? '保存して、つなぎました。線で結ばれたメモを見られます' : undefined)) {
-      return; // 失敗: 入力・接続先・操作IDを残す（もう一度押すと同じ操作を再試行する）
+      // 先の保存が書けていて、そのメモが別の画面で変わっていた。次に押すと、この入力は別のメモになる。
+      if (!result.ok && result.detail === 'conflict') {
+        writeSessionRef.current = { draftId: session.draftId, seedId: createId() };
+      }
+      return; // 失敗: 入力・接続先・メモのIDを残す（もう一度押しても二重に作らない）
     }
     const savedId = session.seedId;
     resetWrite();
     if (center) {
       // 「メモを足す」は、元のメモへ戻って、加わったメモと線を見せる。
-      openDetail(center.id, 'seeds', true);
+      openDetail(center.id, writeOriginRef.current, true);
       return;
     }
     // 通常の保存は、書く画面にとどまり「保存しました」のカードを見せる（任意で、すぐ別のメモとつなげられる）。
@@ -429,6 +474,8 @@ function CoreApp() {
       return;
     }
     // 書きかけがあれば消さずに、その接続先だけを切り替える。
+    const from = screen.kind === 'detail' || screen.kind === 'synthesis' ? screen.from : screen.kind;
+    writeOriginRef.current = from === 'write' ? 'seeds' : from;
     setWriteTargetId(seedId);
     setWriteStandalone(false);
     setScreen({ kind: 'write' });
@@ -543,7 +590,19 @@ function CoreApp() {
     afterCommit(result, '候補を追加しました');
   };
 
+  /** 読み込めていないときに書き出すと、空のファイルが「控え」に見えてしまう。 */
+  const refuseExportIfBlocked = React.useCallback((): boolean => {
+    if (!isBlocked && !isDeletionPending) {
+      return false;
+    }
+    setPersistentError(isDeletionPending ? DELETION_PENDING_MESSAGE : BLOCKED_EXPORT_MESSAGE);
+    return true;
+  }, [isBlocked, isDeletionPending]);
+
   const handleExportJson = React.useCallback(() => {
+    if (refuseExportIfBlocked()) {
+      return;
+    }
     // 削除済み・下書きも含む全データであることを、実行の前に伝える。
     showConfirm(EXPORT_JSON_ALERT_TITLE, EXPORT_JSON_ALERT_MESSAGE, [
       { text: 'キャンセル', style: 'cancel' },
@@ -553,7 +612,8 @@ function CoreApp() {
           void (async () => {
             // 直前に書いた下書きも含められるよう、先に書き込む。
             await garden.flushDrafts();
-            const result = await exportGarden(garden.getStore(), 'json');
+            // 書き込めなかった下書きも、画面にある内容のまま書き出す。
+            const result = await exportGarden({ ...garden.getStore(), drafts: garden.getDrafts() }, 'json');
             if (!result.ok) {
               showToast(result.message);
             }
@@ -561,14 +621,17 @@ function CoreApp() {
         },
       },
     ]);
-  }, [garden, showToast]);
+  }, [garden, refuseExportIfBlocked, showToast]);
 
   const handleExportText = React.useCallback(async () => {
+    if (refuseExportIfBlocked()) {
+      return;
+    }
     const result = await exportGarden(store, 'text');
     if (!result.ok) {
       showToast(result.message);
     }
-  }, [store, showToast]);
+  }, [refuseExportIfBlocked, store, showToast]);
 
   const openExternalUrl = React.useCallback(
     async (url: string, failureMessage: string) => {
@@ -595,6 +658,10 @@ function CoreApp() {
   }, [openExternalUrl]);
 
   const handleClearAllData = React.useCallback(() => {
+    if (garden.phase.kind === 'blocked') {
+      setPersistentError(garden.phase.reason === 'deletion_incomplete' ? DELETION_PENDING_MESSAGE : BLOCKED_DELETE_MESSAGE);
+      return;
+    }
     showConfirm(CLEAR_ALL_DATA_ALERT_TITLE, CLEAR_ALL_DATA_ALERT_MESSAGE, [
       { text: 'キャンセル', style: 'cancel' },
       {
@@ -606,7 +673,11 @@ function CoreApp() {
             const retry = garden.status.deleting;
             const result = retry ? await garden.retryDeleteAll() : await garden.deleteAll();
             if (!result.ok) {
-              setPersistentError('削除を完了できませんでした。もう一度「すべてのデータを削除」を押してください。アプリを開き直すと、削除の続きから再開します。');
+              showFailure(
+                garden.getStatus().deleting
+                  ? '削除を完了できませんでした。もう一度「すべてのデータを削除」を押してください。アプリを開き直すと、削除の続きから再開します。'
+                  : '削除を始められませんでした。データは消していません。時間をおいて、もう一度「すべてのデータを削除」を押してください。',
+              );
               return;
             }
             if (!clearTemporaryExports()) {
@@ -617,8 +688,15 @@ function CoreApp() {
             setPersistentError('');
             setTodaySeed(undefined);
             setDismissed(new Set());
+            inputMemory.clear();
+            setUndo(undefined);
             resetWrite();
             setSeedsSearch('');
+            setSeedsView('all');
+            setSelecting(false);
+            setSelectedIds([]);
+            setSortType('updated');
+            seedsScrollRef.current = 0;
             setStateFilter('all');
             setTagFilter(null);
             setScreen({ kind: 'home' });
@@ -627,7 +705,7 @@ function CoreApp() {
         },
       },
     ]);
-  }, [garden, showToast]);
+  }, [garden, showFailure, showToast]);
 
   const selectedSeed = screen.kind === 'detail' ? activeSeeds.find((seed) => seed.id === screen.seedId) : undefined;
   const synthesisCenter = screen.kind === 'synthesis' ? activeSeeds.find((seed) => seed.id === screen.centerId) : undefined;
@@ -642,8 +720,8 @@ function CoreApp() {
 
   const openSynthesis = (centerId: string, mode: 'new' | 'review', from: MainTab, initialMaterialIds?: string[]) => {
     setSynthesisError('');
-    // 同じ芽を開き直したら、直前の「元に戻す」は閉じる（開いている画面の下で芽を消さない）。
-    setUndo((current) => (current?.seedId === centerId ? undefined : current));
+    // 芽を書く画面では直前の「元に戻す」を閉じる（開いている画面の下で芽を消さず、保存ボタンにも重ねない）。
+    setUndo(undefined);
     setScreen({ kind: 'synthesis', centerId, from, mode, initialMaterialIds });
   };
 
@@ -672,7 +750,7 @@ function CoreApp() {
     await garden.flushDrafts();
     const result = await garden.run(
       promoteToSprout({
-        commandId: `promote:${input.draftId}`,
+        commandId: createId(),
         centerId: center.id,
         synthesisId: input.synthesisId,
         statement: input.statement,
@@ -686,7 +764,13 @@ function CoreApp() {
     );
     setSynthesisSaving(false);
     if (!result.ok) {
-      setSynthesisError(synthesisErrorMessage(result.reason === 'rejected' ? result.detail : undefined));
+      setSynthesisError(
+        result.reason === 'locked'
+          ? isDeletionPending
+            ? DELETION_PENDING_MESSAGE
+            : BLOCKED_MESSAGE
+          : synthesisErrorMessage(result.reason === 'rejected' ? result.detail : undefined),
+      );
       return false;
     }
     setPersistentError('');
@@ -702,11 +786,11 @@ function CoreApp() {
         statement: saved.statement,
         materials: saved.sources.filter((s) => !(s.seedId === center.id && s.sourcePart === 'body')).map((s) => ({ seedId: s.seedId, sourcePart: s.sourcePart })),
         materialsChanged: JSON.stringify(saved.sources) !== JSON.stringify(previous.synthesis?.sources ?? []),
+        backupFailed: !result.backupOk,
       });
-    }
-    // 成功は「元に戻す」の帯で伝える。通知を重ねて出さない。
-    if (!result.backupOk || !saved) {
-      showToast(result.backupOk ? '芽として保存しました 🌱 元のメモは変わっていません' : '芽として保存しました（バックアップの更新だけ失敗しました）');
+    } else {
+      // 成功は「元に戻す」の帯で伝える。帯を出せないときだけ通知する。
+      showToast(result.backupOk ? '芽として保存しました 🌱 元のメモは変わっていません' : SPROUT_BACKUP_FAILED_MESSAGE);
     }
     openDetail(center.id, screen.from, true);
     return true;
@@ -718,8 +802,9 @@ function CoreApp() {
     }
     const info = undo;
     setUndo(undefined);
+    const attempt = info.attempt ?? { commandId: createId(), draftId: createId(), at: new Date().toISOString() };
     const keepDraft: Draft = {
-      id: createId(),
+      id: attempt.draftId,
       kind: 'synthesis',
       targetSeedId: info.seedId,
       plannedId: info.previous.synthesis?.id ?? createId(),
@@ -727,17 +812,27 @@ function CoreApp() {
       materials: info.materials,
       // 材料を変えた見直しを戻すときは、選んだ材料から書き直せるようにする。
       reselect: info.previous.synthesis && info.materialsChanged ? true : undefined,
-      updatedAt: new Date().toISOString(),
+      updatedAt: attempt.at,
+    };
+    const undone = () => {
+      setPersistentError('');
+      showToast('元に戻しました。書いた文章は下書きに残しています');
     };
     // 書き込み待ちの下書きも「保存のあとの変更」として確かめられるようにする。
     await garden.flushDrafts();
-    if (garden.getDrafts().some((draft) => draft.kind === 'synthesis' && draft.targetSeedId === info.seedId)) {
+    // この下書きは巻き戻しだけが作る。あれば、失敗と返った回が実は書けていた。
+    if (garden.getStore().drafts.some((draft) => draft.id === attempt.draftId)) {
+      undone();
+      return;
+    }
+    if (garden.getDrafts().some((draft) => draft.kind === 'synthesis' && draft.targetSeedId === info.seedId && draft.updatedAt > info.savedSynthesisUpdatedAt)) {
+      setPersistentError('');
       showToast('保存のあとに別の変更があったため、巻き戻せませんでした。「書き直す」から直せます');
       return;
     }
     const result = await garden.run(
       undoPromotion({
-        commandId: createId(),
+        commandId: attempt.commandId,
         seedId: info.seedId,
         savedSynthesisId: info.savedSynthesisId,
         savedSynthesisUpdatedAt: info.savedSynthesisUpdatedAt,
@@ -747,41 +842,64 @@ function CoreApp() {
       }),
     );
     if (result.ok) {
-      showToast('元に戻しました。書いた文章は下書きに残しています');
+      undone();
     } else if (result.reason === 'rejected' && result.detail === 'changed_since_save') {
+      setPersistentError('');
       showToast('保存のあとに別の変更があったため、巻き戻せませんでした。「書き直す」から直せます');
-    } else {
+    } else if (result.reason === 'locked') {
       reportFailure(result);
+    } else {
+      // 書けなかっただけなら、もう一度押せるようにする。通知は帯の下に隠れるので、帯の文で伝える。
+      setUndo({ ...info, failed: true, attempt });
     }
   };
 
   React.useEffect(() => {
     let active = true;
-    void loadDismissed().then((loaded) => {
-      if (active) setDismissed(loaded);
+    void loadDismissed(appStorage).then((loaded) => {
+      if (!active || !loaded) return;
+      dismissedKnownRef.current = true;
+      setDismissed(loaded);
     });
     return () => {
       active = false;
     };
   }, []);
 
+  /** 見送りの一覧を変えて保存する。起動時に読めていなければ、読み直して重ねてから書く。 */
+  const changeDismissed = async (change: (current: Set<string>) => Set<string>): Promise<boolean> => {
+    setDismissed(change);
+    let base = dismissed;
+    if (!dismissedKnownRef.current) {
+      const stored = await loadDismissed(appStorage);
+      if (!stored) return false;
+      dismissedKnownRef.current = true;
+      base = new Set([...stored, ...base]);
+      setDismissed(change(base));
+    }
+    return saveDismissed(change(base), appStorage);
+  };
+
   const handleDismissSuggestion = (seedId: string, otherId: string) => {
-    const next = new Set(dismissed).add(dismissKey(seedId, otherId));
-    setDismissed(next);
-    void saveDismissed(next);
-    showToast('今回は見送りました。同じ組合せは出しません');
+    void changeDismissed((current) => new Set(current).add(dismissKey(seedId, otherId))).then((saved) =>
+      showToast(saved ? '今回は見送りました。同じ組合せは出しません' : '今回は見送りました。端末に保存できなかったので、開き直すとまた出ることがあります'),
+    );
   };
 
   const handleRestoreDismissed = (seedId: string) => {
-    const next = new Set(dismissed);
-    for (const key of dismissedKeysFor(dismissed, seedId)) next.delete(key);
-    setDismissed(next);
-    void saveDismissed(next);
-    showToast('見送った候補を戻しました');
+    void changeDismissed((current) => {
+      const next = new Set(current);
+      for (const key of dismissedKeysFor(current, seedId)) next.delete(key);
+      return next;
+    }).then((saved) => showToast(saved ? '見送った候補を戻しました' : '見送った候補を戻しました。端末には保存できませんでした'));
   };
 
   // 帯の表示時間が、画面の描き直しのたびに延びないようにする。
   const dismissUndo = React.useCallback(() => setUndo(undefined), []);
+  // メモを選んでいる間は、下の操作に「元に戻す」が重なるので閉じる。
+  React.useEffect(() => {
+    if (screen.kind === 'seeds' && selecting) setUndo(undefined);
+  }, [screen.kind, selecting]);
 
   const handleReconsider = async (seedId: string) => {
     if (blockIfLocked()) {
@@ -817,6 +935,14 @@ function CoreApp() {
     const result = await garden.run(setArchived({ commandId: createId(), seedId, archived }));
     afterCommit(result, archived ? '保管しました' : '保管から戻しました');
   };
+
+  // 何も書かずに書く画面を離れたら、接続先を持ち越さない（次に書くメモが意図せずつながらないように）。
+  React.useEffect(() => {
+    if (draftsRestored && screen.kind !== 'write' && isBlankDraft(writeDraft)) {
+      setWriteTargetId(undefined);
+      setWriteStandalone(false);
+    }
+  }, [screen.kind]);
 
   // 書く画面を離れたら、「保存しました」のカードは閉じる。入力を始めたときも閉じる。
   React.useEffect(() => {
@@ -869,7 +995,8 @@ function CoreApp() {
           onEditDraftChange={(draft, draftId) => garden.saveDraft(draft, draftId)}
           onFlushDrafts={async () => {
             const result = await garden.flushDrafts();
-            return !result || result.ok;
+            if (garden.getStatus().deleting) return 'discarded';
+            return !result || result.ok ? 'saved' : 'failed';
           }}
           onNotify={showToast}
           onSave={handleUpdateSeed}
@@ -914,16 +1041,25 @@ function CoreApp() {
           errorMessage={synthesisError}
           onDraftChange={(draft, draftId) => garden.saveDraft(draft, draftId)}
           onSave={handleSaveSynthesis}
-          onChangeCenter={(seedId) => setScreen({ ...screen, centerId: seedId, mode: 'new', initialMaterialIds: undefined })}
+          onChangeCenter={(seedId) => {
+            setSynthesisError('');
+            setScreen({ ...screen, centerId: seedId, mode: 'new', initialMaterialIds: undefined });
+          }}
           onSwitchToReview={() => {
+            setSynthesisError('');
             void (async () => {
               await garden.flushDrafts();
               setScreen({ ...screen, mode: 'review', initialMaterialIds: undefined });
             })();
           }}
           onPostpone={() => {
-            void garden.flushDrafts();
-            showToast('下書きに残しました。メモの詳細から、続きを書けます');
+            // 何も書かずに離れたときは、下書きが無いので知らせない。
+            const hasDraft = Boolean(latestDraft(garden.getDrafts(), 'synthesis', synthesisCenter.id));
+            // 書けたと確かめてから知らせる。書けなければ、未保存の案内が出る。
+            void garden.flushDrafts().then((result) => {
+              if (garden.getStatus().deleting) showFailure(DELETION_PENDING_MESSAGE);
+              else if (hasDraft && (!result || result.ok)) showToast('下書きに残しました。メモの詳細から、続きを書けます');
+            });
             openDetail(synthesisCenter.id, screen.from, true);
           }}
           onBack={() => {
@@ -939,6 +1075,8 @@ function CoreApp() {
       return (
         <WriteScreen
           draft={writeDraft}
+          inputVersion={writeInputVersion}
+          reservedHeight={persistentError || garden.status.draftsUnsaved ? bannerHeight : 0}
           addTo={writeTargetSeed}
           standalone={writeStandalone}
           saving={writeSaving}
@@ -1058,9 +1196,25 @@ function CoreApp() {
 
   const activeTab: MainTab = screen.kind === 'detail' || screen.kind === 'synthesis' ? screen.from : screen.kind;
   // 成功の通知は時間で消える。失敗・読込停止は、解決するまで消えない。
-  const draftSaveFailed = Boolean(garden.status.lastFailure?.commandId.startsWith('draft-'));
-  const statusToastMessage = toastMsg || persistentError || (draftSaveFailed ? DRAFT_SAVE_FAILED_MESSAGE : '');
+  const draftSaveFailed = Boolean(garden.status.draftsUnsaved);
+  const bannerMessage =
+    persistentError || (draftSaveFailed ? (keyboardHeight > 0 ? DRAFT_SAVE_FAILED_SHORT_MESSAGE : DRAFT_SAVE_FAILED_MESSAGE) : '');
   const tabBarVisible = screen.kind !== 'detail' && screen.kind !== 'synthesis' && isReady && !practiceOpen;
+
+  // メモの詳細は、キーボードに合わせて中身の余白を自分で調整する。下の端を動かすと余白がずれるので、
+  // 案内は上に置く。練習の画面は保存をしないので、下のままにして画面は縮めない。
+  const bannerOnTop = screen.kind === 'detail' && !practiceOpen;
+  const banner = bannerMessage ? (
+    <View onLayout={(event) => setBannerHeight(event.nativeEvent.layout.height)}>
+      <SaveToast
+        inline
+        message={bannerMessage}
+        spoken={persistentError || DRAFT_SAVE_FAILED_MESSAGE}
+        tone="error"
+        aboveTabBar={bannerOnTop || tabBarVisible || keyboardHeight > 0}
+      />
+    </View>
+  ) : null;
 
   return (
     <SafeAreaProvider>
@@ -1068,25 +1222,39 @@ function CoreApp() {
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}
         aria-hidden={comparisonOpen} importantForAccessibility={comparisonOpen ? 'no-hide-descendants' : 'auto'}>
         <StatusBar style="dark" />
-        <View style={styles.app}>
-          {renderMainScreen()}
-          {statusToastMessage ? (
-            <SaveToast
-              key={toastKey}
-              message={statusToastMessage}
-              tone={toastMsg && !persistentError ? 'default' : 'error'}
-              aboveTabBar={tabBarVisible}
-            />
-          ) : null}
-          {undo ? (
-            <UndoBar
-              message="芽として保存しました"
-              actionLabel="元に戻す"
-              onAction={() => void handleUndoPromotion()}
-              onDismiss={dismissUndo}
-              aboveTabBar={tabBarVisible}
-            />
-          ) : null}
+        {/* 下の案内を出している間は、キーボードの上まで画面を縮めて、案内が隠れないようにする。 */}
+        <KeyboardAvoidingView
+          style={styles.app}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          enabled={Boolean(bannerMessage) && !bannerOnTop && !practiceOpen}
+        >
+          {bannerOnTop ? banner : null}
+          {/* 浮かぶ通知と「元に戻す」は画面の中に置き、下の常駐の案内に重ねない。練習の画面も同じ。 */}
+          <View style={styles.app}>
+            {renderMainScreen()}
+            {toastMsg ? <SaveToast key={toastKey} message={toastMsg} aboveTabBar={tabBarVisible} /> : null}
+            {undo ? (
+              <UndoBar
+                message={undo.failed ? '元に戻せませんでした。もう一度お試しください' : undo.backupFailed ? SPROUT_BACKUP_FAILED_MESSAGE : '芽として保存しました'}
+                actionLabel="元に戻す"
+                onAction={() => void handleUndoPromotion()}
+                onDismiss={dismissUndo}
+                aboveTabBar={tabBarVisible}
+              />
+            ) : null}
+            {practiceOpen && isReady ? (
+              <View style={styles.practice} accessibilityViewIsModal>
+                <PracticeScreen
+                  onClose={() => setPracticeOpen(false)}
+                  onStartWriting={() => {
+                    setPracticeOpen(false);
+                    setScreen({ kind: 'write' });
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
+          {bannerOnTop ? null : banner}
           {savedMemo ? (
             <SeedPickerModal
               visible={savedPickerOpen}
@@ -1096,28 +1264,17 @@ function CoreApp() {
               onClose={() => setSavedPickerOpen(false)}
             />
           ) : null}
-          {practiceOpen && isReady ? (
-            <View style={styles.practice}>
-              <PracticeScreen
-                onClose={() => setPracticeOpen(false)}
-                onStartWriting={() => {
-                  setPracticeOpen(false);
-                  setScreen({ kind: 'write' });
-                }}
-              />
-            </View>
-          ) : null}
           {Platform.OS === 'web' && <AppLaunchIntro visible={!isReady} />}
-        </View>
+        </KeyboardAvoidingView>
         {tabBarVisible ? <AppTabBar activeTab={activeTab} onChangeTab={(tab) => setScreen({ kind: tab })} /> : null}
       </SafeAreaView>
       <View style={styles.paper} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
         <Image source={paperTexture} resizeMode="repeat" style={styles.paperImage} />
       </View>
       {PlusComparison && comparisonOpen && (
-        <Modal visible animationType="slide" onRequestClose={() => setComparisonOpen(false)}>
+        <Modal visible animationType="slide" onRequestClose={() => (comparisonCloseRef.current ?? (() => setComparisonOpen(false)))()}>
           <React.Suspense fallback={<View style={styles.comparisonLoading}><ActivityIndicator accessibilityLabel="比較画面を読み込み中" /></View>}>
-            <PlusComparison onClose={() => setComparisonOpen(false)} />
+            <PlusComparison onClose={() => setComparisonOpen(false)} requestCloseRef={comparisonCloseRef} />
           </React.Suspense>
         </Modal>
       )}

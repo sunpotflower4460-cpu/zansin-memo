@@ -21,7 +21,10 @@ export function buildPlusTextExport(store: GardenStoreV3): string {
     if (original.deletedAt) return '  ・最近削除した種';
     return `  ・選んだときの材料\n${snapshot.text}`;
   });
-  const output = [buildTextExport(store)];
+  const output = [buildTextExport(store, [
+    'このテキストには、アトリエと作品の下書きも含まれます。削除済みのメモ本文と、通常のメモの下書きは含まれません。',
+    'この書き出しからアプリへデータを復元する機能は、現時点ではありません。',
+  ])];
   for (const reflection of [...store.reflections ?? []].sort((a, b) => a.day.localeCompare(b.day))) {
     output.push(`【振り返り】 ${reflection.day}`, reflection.body);
   }

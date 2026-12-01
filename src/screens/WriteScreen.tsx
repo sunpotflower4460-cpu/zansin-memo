@@ -18,6 +18,7 @@ import {
   type SeedCreateInput,
 } from '../domain/types';
 import { theme } from '../styles/theme';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
 import { parseTags } from '../utils/seedUtils';
 import { toSeedSnippet } from '../utils/seedText';
 import { useKeyboardHeight } from '../utils/useKeyboardHeight';
@@ -45,6 +46,10 @@ type WriteScreenProps = {
   standalone: boolean;
   /** 保存の確定を待っている間は、二重に押せない。 */
   saving: boolean;
+  /** 本文を消すたびに変わる番号。入力欄ごと作り直し、変換中だった文字が戻らないようにする。 */
+  inputVersion: number;
+  /** 画面の下で案内が使っている高さ。 */
+  reservedHeight?: number;
   onToggleStandalone: () => void;
   onClearTarget: () => void;
   /** 直前に保存したメモ。あれば「保存しました」のカードを出す。 */
@@ -66,6 +71,8 @@ export function WriteScreen({
   addTo,
   standalone,
   saving,
+  inputVersion,
+  reservedHeight = 0,
   onToggleStandalone,
   onClearTarget,
   savedMemo,
@@ -86,12 +93,29 @@ export function WriteScreen({
   /** 本文か題名を入力中か。カテゴリ欄の入力中は画面を畳まない（欄ごと消えて入力できなくなる）。 */
   // 開くと本文に自動で入力が始まるので、最初は「入力中」とする。
   const [writing, setWriting] = React.useState(true);
+  // 自動で入力を始めるのは画面を開いたときだけ。保存後に作り直した欄では、キーボードを開かない。
+  const openedVersion = React.useRef(inputVersion).current;
+  // 作り直した欄からは「入力を終えた」が届かないことがある。畳んだままにしない。
+  React.useEffect(() => {
+    if (inputVersion !== openedVersion) setWriting(false);
+  }, [inputVersion, openedVersion]);
   const scrollRef = React.useRef<ScrollView>(null);
+  /** カテゴリ欄を見える位置へ送る、待ち時間中の予約。 */
+  const categoryScroll = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  React.useEffect(() => () => clearTimeout(categoryScroll.current), []);
+  // 下の欄まで送って保存したときも、「保存しました」が見える位置へ戻す。
+  const savedId = savedMemo?.id;
+  React.useEffect(() => {
+    if (!savedId) return;
+    // 保存がすぐ終わると、予約していた下への送りが後から効くので取り消す。
+    clearTimeout(categoryScroll.current);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [savedId]);
   // 本文・題名の入力中は、書くことに必要なものだけを残し、本文欄を残りの高さに合わせる。
   const compact = writing && keyboardHeight > 0;
   const compactBodyHeight = Math.max(
     MIN_BODY_HEIGHT,
-    windowHeight - insets.top - keyboardHeight - COMPACT_CHROME_HEIGHT - (addTo ? COMPACT_CONNECT_ROW_HEIGHT : 0),
+    windowHeight - insets.top - keyboardHeight - reservedHeight - COMPACT_CHROME_HEIGHT - (addTo ? COMPACT_CONNECT_ROW_HEIGHT : 0),
   );
   const saveAccessibilityHint = saveDisabled ? '本文を入力すると保存できます。' : '今の内容を保存します。';
 
@@ -216,13 +240,14 @@ export function WriteScreen({
         <SectionCard style={compact ? styles.cardCompact : undefined}>
           {compact ? null : <Text style={styles.bodyLabel}>いま浮かんでいること</Text>}
           <TextInput
+            key={`body-${inputVersion}`}
             value={draft.body}
             onChangeText={(body) => onChange({ body })}
             style={[styles.bodyInput, compact && { minHeight: compactBodyHeight, height: compactBodyHeight }]}
             placeholder="例：朝の光の中だと、考えがまとまりやすい気がする"
             placeholderTextColor={theme.colors.placeholder}
             multiline
-            autoFocus
+            autoFocus={inputVersion === openedVersion}
             onFocus={() => setWriting(true)}
             onBlur={() => setWriting(false)}
             textAlignVertical="top"
@@ -230,6 +255,7 @@ export function WriteScreen({
           />
 
           <TextInput
+            key={`title-${inputVersion}`}
             value={draft.title}
             onChangeText={(title) => onChange({ title })}
             style={styles.titleInput}
@@ -281,6 +307,7 @@ export function WriteScreen({
               <View style={styles.fieldWrap}>
                 <Text style={styles.label}>カテゴリ（任意）</Text>
                 <TextInput
+                  key={`tags-${inputVersion}`}
                   value={draft.tags}
                   onChangeText={(tags) => onChange({ tags })}
                   style={styles.input}
@@ -288,7 +315,10 @@ export function WriteScreen({
                   placeholderTextColor={theme.colors.placeholder}
                   autoCapitalize="none"
                   // 下の方の欄なので、キーボードが出きってから見える位置へ送る。
-                  onFocus={() => setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS)}
+                  onFocus={() => {
+                    clearTimeout(categoryScroll.current);
+                    categoryScroll.current = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
+                  }}
                   accessibilityLabel="カテゴリ"
                 />
                 <Text style={styles.hint}>カンマ区切りで複数入力できます。空でもOKです。</Text>
@@ -300,7 +330,7 @@ export function WriteScreen({
       </ScrollView>
 
       <View style={[styles.bottomBar, compact && styles.bottomBarCompact]}>
-        {saveDisabled && !compact ? <Text style={styles.disabledHint}>ひとこと書くと、「保存する」を押せるようになります。</Text> : null}
+        {saveDisabled && !compact ? <Text style={styles.disabledHint} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>ひとこと書くと、「保存する」を押せるようになります。</Text> : null}
         {compact ? (
           <AnimatedPressable
             onPress={() => Keyboard.dismiss()}
@@ -310,11 +340,12 @@ export function WriteScreen({
             accessibilityLabel="キーボードを閉じる"
           >
             <Ionicons name="chevron-down" size={20} color={theme.colors.primary} />
-            <Text style={styles.keyboardCloseText}>閉じる</Text>
+            <Text style={styles.keyboardCloseText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>閉じる</Text>
           </AnimatedPressable>
         ) : null}
         <View style={compact ? styles.saveGrow : undefined}>
         <PrimaryButton
+          maxTextScale={FIXED_BAR_TEXT_SCALE}
           label={saving ? '保存しています…' : connecting ? '保存してつなぐ' : '保存する'}
           accessibilityLabel={connecting ? '保存してつなぐ' : '保存する'}
           disabled={saveDisabled}
@@ -489,11 +520,13 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   detailLabelWrap: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   detailTitle: {
+    flexShrink: 1,
     fontSize: theme.typography.subbody,
     color: theme.colors.text,
     fontWeight: '600',

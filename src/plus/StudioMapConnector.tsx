@@ -1,10 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { connectionId } from '../data/gardenModel';
 import type { MapIndex } from '../domain/plus/map';
 import type { Seed } from '../domain/types';
 import { toSeedSnippet } from '../utils/seedText';
 import { PlusInput } from './PlusUI';
+import { useReasonDraft } from './reasonDrafts';
 import { StudioNoteList } from './StudioNoteList';
 import { StudioAction, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
@@ -13,7 +15,6 @@ export function StudioMapConnector({ index, source, onSave, onClose, closeButton
   onClose: () => void; closeButton: React.Ref<View>;
 }) {
   const [targetId, setTarget] = React.useState<string>();
-  const [reason, setReason] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string>();
   const saving = React.useRef(false);
@@ -21,15 +22,21 @@ export function StudioMapConnector({ index, source, onSave, onClose, closeButton
   const choices = React.useMemo(() => index.live.flatMap(({ id }) => id !== source.id && !neighbors?.has(id) ? [id] : []),
     [index.live, neighbors, source.id]);
   const target = targetId && index.byId.get(targetId);
+  const [reasonDraft, setReason] = useReasonDraft(targetId ? connectionId(source.id, targetId) : '');
+  const reason = reasonDraft ?? '';
 
   function pick(id?: string) {
-    Keyboard.dismiss(); setTarget(id); setReason(''); setError(undefined);
+    Keyboard.dismiss(); setTarget(id); setError(undefined);
   }
 
   async function save() {
     if (!target || saving.current) return;
     saving.current = true; setBusy(true); setError(undefined);
-    try { setError(await onSave(target.id, reason)); }
+    try {
+      const failure = await onSave(target.id, reason);
+      if (!failure) setReason(undefined);
+      setError(failure);
+    }
     finally { saving.current = false; setBusy(false); }
   }
 

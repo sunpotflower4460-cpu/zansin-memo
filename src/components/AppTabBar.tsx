@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from './AnimatedPressable';
 import { theme } from '../styles/theme';
@@ -25,6 +25,7 @@ export const tabBarBottomPadding = (bottomInset: number) => Math.max(bottomInset
 
 export function AppTabBar({ activeTab, onChangeTab }: AppTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const tabBarStyle = [styles.tabBar, { paddingBottom: tabBarBottomPadding(insets.bottom) }];
 
   return (
@@ -44,7 +45,8 @@ export function AppTabBar({ activeTab, onChangeTab }: AppTabBarProps) {
             accessibilityState={{ selected }}
           >
             <Ionicons name={selected ? tabIcons[tabId].on : tabIcons[tabId].off} size={22} color={selected ? theme.colors.primary : theme.colors.textMuted} />
-            <Text style={[styles.tabLabel, selected && styles.tabLabelSelected]} maxFontSizeMultiplier={1.3} numberOfLines={1}>{tabLabels[tabId]}</Text>
+            {/* 起動中に文字の大きさが変わったら測り直す（古い幅のままだと名前が欠ける）。 */}
+            <Text key={fontScale} style={[styles.tabLabel, selected && styles.tabLabelSelected]} maxFontSizeMultiplier={1.3} numberOfLines={1}>{tabLabels[tabId]}</Text>
           </AnimatedPressable>
         );
       })}

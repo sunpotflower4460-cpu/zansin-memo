@@ -8,9 +8,11 @@ type PrimaryButtonProps = {
   disabled?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string;
+  /** 画面に固定したバーに置くときの、文字拡大の上限。 */
+  maxTextScale?: number;
 };
 
-export function PrimaryButton({ label, onPress, disabled, accessibilityLabel = label, accessibilityHint }: PrimaryButtonProps) {
+export function PrimaryButton({ label, onPress, disabled, accessibilityLabel = label, accessibilityHint, maxTextScale }: PrimaryButtonProps) {
   return (
     <AnimatedPressable
       accessibilityRole="button"
@@ -22,7 +24,7 @@ export function PrimaryButton({ label, onPress, disabled, accessibilityLabel = l
       style={[styles.button, disabled && styles.buttonDisabled]}
       pressedStyle={styles.buttonPressed}
     >
-      <Text style={styles.label}>{label}</Text>
+      <Text style={styles.label} maxFontSizeMultiplier={maxTextScale}>{label}</Text>
     </AnimatedPressable>
   );
 }

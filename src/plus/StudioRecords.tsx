@@ -8,6 +8,8 @@ import { createId } from '../utils/ids';
 import { getLocalDateKey } from '../utils/seedUtils';
 import { PlusInput, buttonSelectionProps } from './PlusUI';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
+import { toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 
 const modes = [{ id: 'calendar', label: 'カレンダー', icon: 'calendar-outline' }, { id: 'timeline', label: '足あと', icon: 'time-outline' }] as const;
 const filters = [{ id: 'all', label: 'すべて' }, { id: 'memo', label: 'メモ' }, { id: 'connection', label: 'つながり' },
@@ -42,9 +44,13 @@ function EventRows({ events, onRead, onWork, onRelation, onReflect }: {
   });
 }
 
-export function StudioRecords({ writer, index, advanced, canCreateReflection, onRead, onWork, onRelation, onWrite }: {
+/** 書きかけの振り返り。表示の切り替えで画面が閉じても残せるよう、呼び出し側が持てる。 */
+export type ReflectionDrafts = Record<string, { body: string; base?: string }>;
+export type ReflectionDraftState = [ReflectionDrafts, React.Dispatch<React.SetStateAction<ReflectionDrafts>>];
+
+export function StudioRecords({ writer, index, advanced, canCreateReflection, onRead, onWork, onRelation, onWrite, draftState }: {
   writer: GardenV3Writer; index: MapIndex; advanced: boolean; canCreateReflection: () => boolean;
-  onRead: (seedId: string) => void; onWork: () => void; onRelation?: OpenRelation; onWrite: () => void;
+  onRead: (seedId: string) => void; onWork: () => void; onRelation?: OpenRelation; onWrite: () => void; draftState?: ReflectionDraftState;
 }) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const { width } = useWindowDimensions();
@@ -58,7 +64,8 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
   const [mode, setMode] = React.useState<'calendar' | 'timeline'>('calendar');
   const [filter, setFilter] = React.useState<typeof filters[number]['id']>('all');
   const [limit, setLimit] = React.useState(basePageSize);
-  const [drafts, setDrafts] = React.useState<Record<string, { body: string; base?: string }>>({});
+  const ownDrafts = React.useState<ReflectionDrafts>({});
+  const [drafts, setDrafts] = draftState ?? ownDrafts;
   const [notice, setNotice] = React.useState<{ text: string; error: boolean }>();
   const [busy, setBusy] = React.useState(false);
   const [editorOpen, setEditorOpen] = React.useState(false);
@@ -125,7 +132,7 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
         });
       }
       setNotice(result.ok ? { text: draft.body.trim() ? '振り返りを保存しました' : '振り返りを削除しました', error: false }
-        : { text: result.detail ?? '保存できませんでした。入力は残っています。', error: true });
+        : { text: failureText(result, '保存できませんでした。入力は残っています。'), error: true });
     } finally { working.current = false; setBusy(false); }
   }
 
@@ -194,7 +201,7 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
         <StudioAction key={item.day} label={dateLabel(item.day)} onPress={() => pick(item.day)} />)}
     </View>}
     {advanced && mode === 'calendar' && !editorOpen && Boolean(reflection || draft) && <StudioRow title={draft ? '振り返りの続きを書く' : '保存した振り返り'}
-      detail={body.replace(/\s+/gu, ' ').slice(0, 42)} icon="book-outline" onPress={() => openEditor()} />}
+      detail={toSeedSnippet({ body }, 42)} icon="book-outline" onPress={() => openEditor()} />}
     {canEdit && ((mode === 'calendar' && editorOpen) || !advanced) && <View style={studioStyles.card} onLayout={({ nativeEvent }) => {
       editorTop.current = nativeEvent.layout.y;
       if (revealEditor.current) { revealEditor.current = false; scroll.current?.scrollTo({ y: Math.max(0, editorTop.current - 10), animated: false }); }

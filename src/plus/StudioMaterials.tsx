@@ -10,8 +10,10 @@ import type { Seed, SeedConnection } from '../domain/types';
 import { theme } from '../styles/theme';
 import { createId } from '../utils/ids';
 import { toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 import { PlusInput, focusControl } from './PlusUI';
 import { craftMaterialMarks, StudioCraftMark } from './StudioCraftVisuals';
+import { useReasonDraft } from './reasonDrafts';
 import { IconButton, StudioAction, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 export const materialLimit = 2;
@@ -60,13 +62,14 @@ export function StudioMaterialReview({ materials, writer, canUse, connection, ac
 }) {
   const { width, fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = React.useState<string[]>([]);
-  const [editing, setEditing] = React.useState(false);
-  const [reason, setReason] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const [notice, setNotice] = React.useState('');
   const saving = React.useRef(false);
   const back = React.useRef<View>(null);
   const [first, second] = materials.notes;
+  const [reasonDraft, setReason] = useReasonDraft(first && second ? connectionId(first.id, second.id) : '');
+  const reason = reasonDraft ?? '';
+  const [editing, setEditing] = React.useState(reasonDraft !== undefined);
   const previews = React.useMemo(() => new Map(materials.notes.map((note) =>
     [note.id, defaultCraftExcerpt(note)?.quote ?? note.body])), [materials.notes]);
   React.useEffect(() => {
@@ -85,9 +88,9 @@ export function StudioMaterialReview({ materials, writer, canUse, connection, ac
         seed.id === before.id && !seed.deletedAt && seed.title === before.title && seed.body === before.body));
       return current ? command.apply(store) : { rejected: 'メモに更新があります。原文を確かめてからつないでください。' };
     } }, canUse)).finally(() => { saving.current = false; setBusy(false); });
-    if (!result.ok) { setNotice(result.detail ?? 'つながりを保存できませんでした。'); return; }
+    if (!result.ok) { setNotice(failureText(result, 'つながりを保存できませんでした。')); return; }
     Keyboard.dismiss();
-    setEditing(false); setReason(''); setNotice('つながりを保存しました');
+    setEditing(false); setReason(undefined); setNotice('つながりを保存しました');
   }
 
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}
@@ -132,7 +135,7 @@ export function StudioMaterialReview({ materials, writer, canUse, connection, ac
     {!!notice && <Text style={notice === 'つながりを保存しました' ? studioStyles.status : studioStyles.error} accessibilityLiveRegion="polite">{notice}</Text>}
     <View style={studioStyles.wrap}>
       {first && <StudioAction label="素材を作業台へ持っていく" title="作業台へ" icon="construct-outline" primary disabled={busy} onPress={onCraft} />}
-      {second && !connection && !editing && <StudioAction label="理由を添えてつなぐ" icon="link-outline" onPress={() => setEditing(true)} />}
+      {second && !connection && !editing && <StudioAction label="理由を添えてつなぐ" icon="link-outline" onPress={() => { setReason(reason); setEditing(true); }} />}
       {!second && <StudioAction label="メモを探しに戻る" icon="arrow-back" onPress={onBack} />}
     </View>
   </ScrollView>;

@@ -14,6 +14,7 @@ import { PrimaryButton } from '../components/PrimaryButton';
 import { SectionCard } from '../components/SectionCard';
 import { GROWTH_STATE_OPTIONS, type GrowthState, type Seed, type SeedConnection } from '../domain/types';
 import { theme } from '../styles/theme';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
 import { allLabel, growthStateLabels, sortLabels } from '../utils/displayLabels';
 import { helpTexts } from '../utils/helpTexts';
 import { findConnection, getLinkCounts } from '../utils/links';
@@ -23,6 +24,8 @@ import { formatDate, formatRelativeDay, matchesTagFilter, resolveTagFilter } fro
 export type SeedsView = 'all' | 'unconnected' | 'connected' | 'sprout';
 type SortType = 'updated' | 'importance';
 
+/** 印の下の「選ぶ」は幅の決まった列に置くので、一文字ずつ折り返さない大きさまでにする。 */
+const PICK_LABEL_TEXT_SCALE = 1.4;
 const VIEWS: Array<{ id: SeedsView; label: string; empty: { title: string; description: string } }> = [
   { id: 'all', label: 'すべて', empty: { title: 'ここに思いつきを残していけます。', description: 'ひとことでも、種になります。' } },
   { id: 'unconnected', label: 'まだつないでいない', empty: { title: '今あるメモには、つながりがあります。', description: 'つながりのないメモが増えたら、ここに出ます。' } },
@@ -30,7 +33,8 @@ const VIEWS: Array<{ id: SeedsView; label: string; empty: { title: string; descr
   { id: 'sprout', label: '芽・花', empty: { title: 'できそうなことが見えたら、芽にできます。', description: 'メモを開いて、「こうできそう」を書いてみてください。' } },
 ];
 
-const MAX_RECENTLY_DELETED_SEEDS = 10;
+/** 最近削除した種を一度に出す件数。残りは「さらに表示」ですべて復元できる。 */
+const DELETED_PAGE_SIZE = 10;
 
 function SeedSeparator() {
   return <View style={styles.separator} />;
@@ -66,6 +70,17 @@ type SeedsScreenProps = {
   onStartSynthesis: (selectedIds: string[]) => void;
 };
 
+/** 帯を出していても残す一覧の高さと、帯の最小の高さ。 */
+const MIN_LIST_HEIGHT = 120;
+const MIN_TRAY_HEIGHT = 132;
+/**
+ * 直前に測った帯の高さ（初回は目安）。画面を開き直した直後から同じ余白にする。
+ * 余白が足りないと、戻ってきたときのスクロール位置がずれる。
+ */
+let lastTrayHeight = 244;
+/** 前の位置へ戻すのを試みる時間。 */
+const RESTORE_WINDOW_MS = 2000;
+
 export function SeedsScreen({
   seeds,
   connections,
@@ -96,8 +111,20 @@ export function SeedsScreen({
   const [moreOpen, setMoreOpen] = React.useState(false);
   const [planOpen, setPlanOpen] = React.useState(false);
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+  const [deletedLimit, setDeletedLimit] = React.useState(DELETED_PAGE_SIZE);
   const listRef = React.useRef<FlatList<Seed>>(null);
-  const restoredRef = React.useRef(false);
+  /** 戻ってきたときに合わせる位置。一覧は少しずつ描くので、届くまで合わせ直す。 */
+  const restoreOffset = React.useRef(scrollOffset).current;
+  const restorePending = React.useRef(restoreOffset > 0);
+  const listHeight = React.useRef(0);
+  const stopRestoring = React.useCallback(() => {
+    restorePending.current = false;
+  }, []);
+  // 一覧が短くなっていて届かないときも、後の操作で勝手に動かさないよう、少しでやめる。
+  React.useEffect(() => {
+    const timer = setTimeout(stopRestoring, RESTORE_WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [stopRestoring]);
 
   const linkCounts = React.useMemo(() => getLinkCounts(seeds, connections), [seeds, connections]);
   const tagOptions = React.useMemo(
@@ -175,6 +202,10 @@ export function SeedsScreen({
 
   const currentView = VIEWS.find((item) => item.id === view) ?? VIEWS[0];
   const trayVisible = selecting;
+  /** 一覧の画面と「選んだメモ」の帯の高さ。帯が一覧を覆い尽くさないようにする。 */
+  const [screenHeight, setScreenHeight] = React.useState(0);
+  const [trayHeight, setTrayHeight] = React.useState(lastTrayHeight);
+  const trayMaxHeight = screenHeight > 0 ? Math.max(MIN_TRAY_HEIGHT, screenHeight - MIN_LIST_HEIGHT) : undefined;
 
   const listHeader = (
     <View style={styles.listHeader}>
@@ -237,10 +268,13 @@ export function SeedsScreen({
         accessibilityLabel="育ち方・カテゴリ・並び替え"
       >
         <Ionicons name="options-outline" size={18} color={theme.colors.primary} />
-        <Text style={styles.moreToggleTitle}>育ち方・カテゴリ・並び替え</Text>
-        <Text style={styles.moreToggleSummary} numberOfLines={1}>
-          {stateFilter === 'all' ? 'すべて' : growthStateLabels[stateFilter]}・{activeTagFilter ?? 'すべて'}・{sortLabels[sortType]}順
-        </Text>
+        {/* 大きな文字では二段にして、開閉の矢印を画面の中に残す。 */}
+        <View style={styles.moreToggleTexts}>
+          <Text style={styles.moreToggleTitle}>育ち方・カテゴリ・並び替え</Text>
+          <Text style={styles.moreToggleSummary} numberOfLines={1}>
+            {stateFilter === 'all' ? 'すべて' : growthStateLabels[stateFilter]}・{activeTagFilter ?? 'すべて'}・{sortLabels[sortType]}順
+          </Text>
+        </View>
         <Ionicons name={moreOpen ? 'chevron-up-outline' : 'chevron-down-outline'} size={16} color={theme.colors.textMuted} />
       </AnimatedPressable>
       {moreOpen ? (
@@ -291,7 +325,7 @@ export function SeedsScreen({
           <Text style={styles.deletedHint}>削除したメモはまだありません。</Text>
         ) : (
           <View style={styles.deletedList}>
-            {deletedSeeds.slice(0, MAX_RECENTLY_DELETED_SEEDS).map((seed) => (
+            {deletedSeeds.slice(0, deletedLimit).map((seed) => (
               <View key={seed.id} style={styles.deletedItem}>
                 <Text numberOfLines={2} style={styles.deletedBody}>
                   {seed.body}
@@ -302,6 +336,12 @@ export function SeedsScreen({
                 </View>
               </View>
             ))}
+            {deletedSeeds.length > deletedLimit ? (
+              <IOSChip
+                label={`さらに表示（残り${deletedSeeds.length - deletedLimit}件）`}
+                onPress={() => setDeletedLimit((current) => current + DELETED_PAGE_SIZE)}
+              />
+            ) : null}
           </View>
         )}
       </SectionCard>
@@ -309,22 +349,29 @@ export function SeedsScreen({
   );
 
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} onLayout={(event) => setScreenHeight(event.nativeEvent.layout.height)}>
       <FlatList
         ref={listRef}
         data={filteredSeeds}
         keyExtractor={(item) => item.id}
         extraData={`${selectedIds.join(',')}|${[...expanded].join(',')}|${selecting}`}
-        contentContainerStyle={[styles.content, trayVisible && styles.contentWithTray]}
+        contentContainerStyle={[styles.content, trayVisible && { paddingBottom: trayHeight + theme.spacing.lg }]}
         contentOffset={{ x: 0, y: scrollOffset }}
+        onLayout={(event) => {
+          listHeight.current = event.nativeEvent.layout.height;
+        }}
+        // 触ったら、位置合わせはやめる（タップで中身が伸びたときに、前の位置へ跳ばないように）。
+        onTouchStart={stopRestoring}
+        onScrollBeginDrag={stopRestoring}
+        onScrollToTop={stopRestoring}
         onScroll={(event) => onScrollOffsetChange(event.nativeEvent.contentOffset.y)}
         scrollEventThrottle={120}
-        onContentSizeChange={() => {
-          // 詳細から戻ったとき、前の位置へ戻す（iOS以外でも効くよう、最初の一度だけ明示的に動かす）。
-          if (!restoredRef.current && scrollOffset > 0) {
-            restoredRef.current = true;
-            listRef.current?.scrollToOffset({ offset: scrollOffset, animated: false });
-          }
+        onContentSizeChange={(_, height) => {
+          // 詳細から戻ったとき、前の位置へ戻す。下へ送るほど続きが描かれ、中身が伸びる。
+          if (!restorePending.current) return;
+          listRef.current?.scrollToOffset({ offset: restoreOffset, animated: false });
+          // 画面の高さが分かるまでは、届いたと判断しない。
+          if (listHeight.current > 0 && height >= restoreOffset + listHeight.current) stopRestoring();
         }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -340,7 +387,7 @@ export function SeedsScreen({
               actionLabel={onOpenWrite ? 'メモを書く' : undefined}
               onAction={onOpenWrite}
             />
-          ) : hasActiveFilter && view === 'all' ? (
+          ) : hasActiveFilter && (view === 'all' || viewCounts[view] > 0) ? (
             <EmptyState
               icon="search-outline"
               title="条件に合うメモはありません"
@@ -356,7 +403,8 @@ export function SeedsScreen({
         ListFooterComponent={listFooter}
         renderItem={({ item: seed }) => {
           const picked = selectedIds.includes(seed.id);
-          const order = selectedIds.indexOf(seed.id) + 1;
+          // 下のトレイと同じ番号にする（選んだあとに削除されたメモは数えない）。
+          const order = selectedSeeds.findIndex((item) => item.id === seed.id) + 1;
           const isExpanded = expanded.has(seed.id);
           const excerpt = normalizedSearch ? buildMatchExcerpt(seed, normalizedSearch) : undefined;
           const long = isLongText(seed.body, 90);
@@ -375,7 +423,7 @@ export function SeedsScreen({
                   {selecting ? (
                     <View style={styles.pickMark}>
                       <Ionicons name={picked ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={picked ? theme.colors.primary : theme.colors.chipSelectedBorder} />
-                      <Text style={styles.pickLabel}>{picked ? `選択中 ${order}` : '選ぶ'}</Text>
+                      <Text style={styles.pickLabel} maxFontSizeMultiplier={PICK_LABEL_TEXT_SCALE}>{picked ? `選択中 ${order}` : '選ぶ'}</Text>
                     </View>
                   ) : null}
                   <View style={styles.cardBody}>
@@ -430,70 +478,82 @@ export function SeedsScreen({
       />
 
       {trayVisible ? (
-        <View style={styles.tray} accessibilityViewIsModal={false}>
-          <Text style={styles.trayTitle} accessibilityLiveRegion="polite">
-            選んだメモ {selectedSeeds.length}件
-          </Text>
-          {selectedSeeds.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trayChips}>
-              {selectedSeeds.map((seed, index) => (
-                <AnimatedPressable
-                  key={seed.id}
-                  onPress={() => toggleSelected(seed.id)}
-                  style={styles.trayChip}
-                  haptic="light"
-                  accessibilityRole="button"
-                  accessibilityLabel={`選択を外す。${index + 1}番目。${toSeedSnippet(seed, 20)}`}
-                >
-                  <Text style={styles.trayChipText} numberOfLines={1}>
-                    {index + 1}. {toSeedSnippet(seed, 12)}
-                  </Text>
-                  <Ionicons name="close" size={14} color={theme.colors.textMuted} />
-                </AnimatedPressable>
-              ))}
-            </ScrollView>
-          ) : (
-            <Text style={styles.trayHint}>つなげたいメモを選んでください。検索や見かたの切り替えをしても、選択は残ります。</Text>
-          )}
-          {selectedSeeds.length === 1 ? <Text style={styles.trayHint}>もう1つ選ぶと、つなげられます。</Text> : null}
-          {selectedSeeds.length === 2 ? (
-            findConnection(connections, selectedSeeds[0].id, selectedSeeds[1].id) ? (
-              <PrimaryButton
-                label="つながっています。開いて見る"
-                onPress={() => {
-                  const first = selectedSeeds[0].id;
-                  cancelSelecting();
-                  onOpenSeed(first);
-                }}
-              />
+        <View
+          style={[styles.tray, { maxHeight: trayMaxHeight }]}
+          onLayout={(event) => {
+            lastTrayHeight = event.nativeEvent.layout.height;
+            setTrayHeight(lastTrayHeight);
+          }}
+          accessibilityViewIsModal={false}
+        >
+          {/* 小さい画面では帯の中を送って、下のボタンまで届くようにする。 */}
+          <ScrollView style={styles.trayScroll} contentContainerStyle={styles.trayContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.trayTitle} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE} accessibilityLiveRegion="polite">
+              選んだメモ {selectedSeeds.length}件
+            </Text>
+            {selectedSeeds.length > 0 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.trayChips}>
+                {selectedSeeds.map((seed, index) => (
+                  <AnimatedPressable
+                    key={seed.id}
+                    onPress={() => toggleSelected(seed.id)}
+                    style={styles.trayChip}
+                    haptic="light"
+                    accessibilityRole="button"
+                    accessibilityLabel={`選択を外す。${index + 1}番目。${toSeedSnippet(seed, 20)}`}
+                  >
+                    <Text style={styles.trayChipText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE} numberOfLines={1}>
+                      {index + 1}. {toSeedSnippet(seed, 12)}
+                    </Text>
+                    <Ionicons name="close" size={14} color={theme.colors.textMuted} />
+                  </AnimatedPressable>
+                ))}
+              </ScrollView>
             ) : (
-              <PrimaryButton
-                label="2つをつなげる"
-                accessibilityHint="選んだ2つのメモの間に線を引きます。メモの内容は変わりません。"
+              <Text style={styles.trayHint} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>つなげたいメモを選んでください。検索や見かたの切り替えをしても、選択は残ります。</Text>
+            )}
+            {selectedSeeds.length === 1 ? <Text style={styles.trayHint} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>もう1つ選ぶと、つなげられます。</Text> : null}
+            {selectedSeeds.length === 2 ? (
+              findConnection(connections, selectedSeeds[0].id, selectedSeeds[1].id) ? (
+                <PrimaryButton
+                  maxTextScale={FIXED_BAR_TEXT_SCALE}
+                  label="つながっています。開いて見る"
+                  onPress={() => {
+                    const first = selectedSeeds[0].id;
+                    cancelSelecting();
+                    onOpenSeed(first);
+                  }}
+                />
+              ) : (
+                <PrimaryButton
+                  maxTextScale={FIXED_BAR_TEXT_SCALE}
+                  label="2つをつなげる"
+                  accessibilityHint="選んだ2つのメモの間に線を引きます。メモの内容は変わりません。"
+                  onPress={() => {
+                    const [a, b] = selectedSeeds;
+                    onConnectPair(a.id, b.id);
+                  }}
+                />
+              )
+            ) : null}
+            {selectedSeeds.length >= 3 ? <PrimaryButton maxTextScale={FIXED_BAR_TEXT_SCALE} label="つなぎ方を選ぶ" onPress={() => setPlanOpen(true)} /> : null}
+            {selectedSeeds.length >= 1 ? (
+              <AnimatedPressable
                 onPress={() => {
-                  const [a, b] = selectedSeeds;
-                  onConnectPair(a.id, b.id);
+                  const ids = selectedSeeds.map((seed) => seed.id);
+                  cancelSelecting();
+                  onStartSynthesis(ids);
                 }}
-              />
-            )
-          ) : null}
-          {selectedSeeds.length >= 3 ? <PrimaryButton label="つなぎ方を選ぶ" onPress={() => setPlanOpen(true)} /> : null}
-          {selectedSeeds.length >= 1 ? (
-            <AnimatedPressable
-              onPress={() => {
-                const ids = selectedSeeds.map((seed) => seed.id);
-                cancelSelecting();
-                onStartSynthesis(ids);
-              }}
-              style={styles.synthesisButton}
-              haptic="light"
-              accessibilityRole="button"
-              accessibilityLabel={`このメモたちを見ながら芽を書く。最初に選んだメモに残ります。${toSeedSnippet(selectedSeeds[0], 20)}`}
-            >
-              <Ionicons name="leaf-outline" size={18} color={theme.colors.primary} />
-              <Text style={styles.synthesisButtonText}>芽を書く（1番目のメモに残ります）</Text>
-            </AnimatedPressable>
-          ) : null}
+                style={styles.synthesisButton}
+                haptic="light"
+                accessibilityRole="button"
+                accessibilityLabel={`このメモたちを見ながら芽を書く。最初に選んだメモに残ります。${toSeedSnippet(selectedSeeds[0], 20)}`}
+              >
+                <Ionicons name="leaf-outline" size={18} color={theme.colors.primary} />
+                <Text style={styles.synthesisButtonText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>芽を書く（1番目のメモに残ります）</Text>
+              </AnimatedPressable>
+            ) : null}
+          </ScrollView>
         </View>
       ) : null}
 
@@ -514,11 +574,10 @@ export function SeedsScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: theme.spacing.md, paddingTop: theme.spacing.lg, paddingBottom: 124 },
-  contentWithTray: { paddingBottom: 260 },
   listHeader: { gap: theme.spacing.sm, marginBottom: theme.spacing.md },
   listFooter: { marginTop: theme.spacing.md },
   separator: { height: theme.spacing.sm },
-  headingRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   headingSpacer: { flex: 1 },
   heading: { fontSize: theme.typography.title, fontWeight: '700', fontFamily: theme.fonts.serif, color: theme.colors.text },
   subheading: { color: theme.colors.textMuted, lineHeight: 22 },
@@ -560,8 +619,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.colors.rule,
   },
-  moreToggleTitle: { fontSize: theme.typography.subbody, fontWeight: '700', color: theme.colors.text },
-  moreToggleSummary: { flex: 1, textAlign: 'right', fontSize: 13, color: theme.colors.textMuted },
+  moreToggleTexts: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, paddingVertical: 4 },
+  moreToggleTitle: { flexShrink: 1, fontSize: theme.typography.subbody, fontWeight: '700', color: theme.colors.text },
+  moreToggleSummary: { flexGrow: 1, flexShrink: 1, textAlign: 'right', fontSize: 13, color: theme.colors.textMuted },
   resultRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   resultText: { flex: 1, fontSize: theme.typography.subbody, color: theme.colors.textMuted },
   resetButton: { minHeight: 44, justifyContent: 'center' },
@@ -569,8 +629,8 @@ const styles = StyleSheet.create({
   deletedList: { gap: 10 },
   deletedItem: { borderTopWidth: 1, borderTopColor: theme.colors.rule, paddingTop: 10, gap: 8 },
   deletedBody: { fontSize: 14, color: theme.colors.textMuted, lineHeight: 20 },
-  deletedMetaWrap: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  deletedMeta: { flex: 1, fontSize: 13, color: theme.colors.textSoft, lineHeight: 18 },
+  deletedMetaWrap: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  deletedMeta: { flexGrow: 1, flexShrink: 1, fontSize: 13, color: theme.colors.textSoft, lineHeight: 18 },
   deletedHint: { fontSize: 13, color: theme.colors.textMuted },
   seedCard: {
     backgroundColor: theme.colors.surface,
@@ -611,13 +671,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    gap: theme.spacing.xs,
-    padding: theme.spacing.md,
     backgroundColor: theme.colors.surface,
     borderTopWidth: 1,
     borderTopColor: theme.colors.border,
     ...theme.shadows.floating,
   },
+  trayScroll: { flexGrow: 0 },
+  trayContent: { gap: theme.spacing.xs, padding: theme.spacing.md },
   trayTitle: { fontSize: theme.typography.body, fontWeight: '700', color: theme.colors.text },
   trayChips: { gap: 8 },
   trayChip: {

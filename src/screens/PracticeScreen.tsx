@@ -7,6 +7,7 @@ import { ConnectionsPanel, type ConnectionsViewMode } from '../components/Connec
 import { PrimaryButton } from '../components/PrimaryButton';
 import { SectionCard } from '../components/SectionCard';
 import { SynthesisCard } from '../components/SynthesisCard';
+import { inputMemory } from '../utils/inputMemory';
 import { connectSeeds, disconnectSeeds, promoteToSprout, setConnectionNote } from '../domain/gardenCommands';
 import type { GardenCommand } from '../data/gardenWriter';
 import { emptyStore } from '../data/gardenModel';
@@ -14,17 +15,17 @@ import type { Draft, GardenStoreV2, Seed } from '../domain/types';
 import { SEED_SCHEMA_VERSION } from '../domain/types';
 import { theme } from '../styles/theme';
 import { toSeedSnippet } from '../utils/seedText';
+import { useShowInput } from '../utils/useShowInput';
 import { SynthesisScreen } from './SynthesisScreen';
 
 // 「例で使い方を見る」。実データとは完全に別の、メモリ上だけの領域で、
 // 選ぶ → つながりを見る → 芽を書く、を実際の部品で触る。保存・検索・件数・書出し・庭便りには一切入らない。
 
-const NOW = new Date(0).toISOString();
-const sample = (id: string, body: string): Seed => ({
+const sample = (id: string, body: string, at: string): Seed => ({
   id,
   body,
-  createdAt: NOW,
-  updatedAt: NOW,
+  createdAt: at,
+  updatedAt: at,
   importance: 3,
   growthState: 'seed',
   tags: [],
@@ -32,10 +33,11 @@ const sample = (id: string, body: string): Seed => ({
   schemaVersion: SEED_SCHEMA_VERSION,
 });
 
-const SAMPLE_SEEDS: Seed[] = [
-  sample('practice-a', '散歩で撮った写真が、スマホにたまるばかり'),
-  sample('practice-b', '写真に短い言葉を添えるのが好き'),
-  sample('practice-c', '離れた友人と、近況を伝え合いたい'),
+/** 例のメモは、開いた日のものとして見せる（一覧に古い日付が出ないように）。 */
+const sampleSeeds = (at = new Date().toISOString()): Seed[] => [
+  sample('practice-a', '散歩で撮った写真が、スマホにたまるばかり', at),
+  sample('practice-b', '写真に短い言葉を添えるのが好き', at),
+  sample('practice-c', '離れた友人と、近況を伝え合いたい', at),
 ];
 const EXAMPLE_STATEMENT = '写真3枚とひと言で、友人に送る近況便りが作れそう';
 
@@ -48,7 +50,9 @@ type PracticeScreenProps = {
 
 export function PracticeScreen({ onClose, onStartWriting }: PracticeScreenProps) {
   const insets = useSafeAreaInsets();
-  const [store, setStore] = React.useState<GardenStoreV2>(() => ({ ...emptyStore(), seeds: SAMPLE_SEEDS }));
+  const scrollRef = React.useRef<ScrollView>(null);
+  const { onScroll, showInput } = useShowInput(scrollRef);
+  const [store, setStore] = React.useState<GardenStoreV2>(() => ({ ...emptyStore(), seeds: sampleSeeds() }));
   const [step, setStep] = React.useState<Step>('select');
   const [picked, setPicked] = React.useState<string[]>([]);
   const [centerId, setCenterId] = React.useState('practice-a');
@@ -56,6 +60,11 @@ export function PracticeScreen({ onClose, onStartWriting }: PracticeScreenProps)
   const [synthesisOpen, setSynthesisOpen] = React.useState(false);
   /** 「あとで考える」で残す下書き。練習の中だけに持ち、保存しない。 */
   const [practiceDraft, setPracticeDraft] = React.useState<Draft | undefined>();
+
+  // 練習で書きかけた理由は、次の練習へ持ち越さない。
+  React.useEffect(() => () => {
+    for (const key of inputMemory.keys()) if (key.includes('practice-')) inputMemory.delete(key);
+  }, []);
 
   const apply = (command: GardenCommand) =>
     setStore((current) => {
@@ -107,7 +116,14 @@ export function PracticeScreen({ onClose, onStartWriting }: PracticeScreenProps)
   const stepNumber = step === 'select' ? 1 : step === 'connect' ? 2 : 3;
 
   return (
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: Math.max(48, insets.bottom + 32) }]} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={scrollRef}
+      automaticallyAdjustKeyboardInsets
+      onScroll={onScroll}
+      scrollEventThrottle={32}
+      contentContainerStyle={[styles.content, { paddingBottom: Math.max(48, insets.bottom + 32) }]}
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={styles.topRow}>
         <View style={styles.badge} accessible accessibilityLabel="これは練習用の例です。実際のメモではありません">
           <Ionicons name="school-outline" size={16} color={theme.colors.accent} />
@@ -175,6 +191,7 @@ export function PracticeScreen({ onClose, onStartWriting }: PracticeScreenProps)
             onOpenSeed={setCenterId}
             onLink={(otherId) => apply(connectSeeds({ commandId: `practice-link-${otherId}`, a: center.id, b: otherId, now: now() }))}
             onUnlink={(otherId) => apply(disconnectSeeds({ commandId: `practice-unlink-${otherId}-${store.revision}`, a: center.id, b: otherId }))}
+            onNoteInputFocus={showInput}
             onSetNote={(otherId, note) => apply(setConnectionNote({ commandId: `practice-note-${otherId}-${note.length}`, a: center.id, b: otherId, note }))}
             onAddMemo={() => undefined}
             hideAddMemo

@@ -1,9 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { SectionCard } from '../components/SectionCard';
+import { appStorage } from '../data/appStorage';
 import { loadGardenV3 } from '../data/gardenV3Storage';
 import { GardenV3Writer, type PlusCommand } from '../data/gardenV3Writer';
 import { buildPlusExample, buildStudioExample } from '../data/plusExample';
@@ -17,6 +17,7 @@ import type { AtelierAIPlace } from '../domain/plus/ideaDraw';
 import { indexMap } from '../domain/plus/map';
 import { createId } from '../utils/ids';
 import { theme } from '../styles/theme';
+import { failureText } from '../utils/failureText';
 import { PlusAiScreen, reconcilePreviewProposals } from './PlusAiScreen';
 import { AtelierLibrary, PlusAtelierScreen } from './PlusAtelierScreen';
 import { PlusCollectionScreen } from './PlusCollectionScreen';
@@ -28,11 +29,14 @@ import { PlusStudio } from './PlusStudio';
 import { plusMapPatterns, type PlusGuideDestination, type PlusMapPattern } from './plusGuide';
 import { Actions, focusControl, Heading, PlusButton, plusStyles } from './PlusUI';
 import { StudioCapture } from './StudioCapture';
-import { StudioRecords } from './StudioRecords';
+import { StudioRecords, type ReflectionDrafts } from './StudioRecords';
+import { bufferedEditCount, flushBufferedText, hasBufferedText } from './useBufferedText';
+import type { ComposerDrafts } from './PlusCollectionScreen';
 import { IconButton, StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import { StudioCraftBench, type CraftStart } from './StudioCraftBench';
 import { StudioMaterialAction, StudioMaterialBar, StudioMaterialReview, materialConnection, materialLimit, type StudioMaterials } from './StudioMaterials';
 import { clearWorkFileCache } from './workFiles';
+import { ReasonDrafts } from './reasonDrafts';
 
 const exampleGroups = buildPlusExample(8).displayGroups;
 const enabled = {
@@ -55,13 +59,50 @@ function useEntitlementClock(evidence?: VerifiedEntitlement) {
   }, [evidence, tick]);
 }
 
+/** 戻る操作（Escapeや端末の戻る）を、閉じるボタンと同じ確認に通す。 */
+type CloseRequestRef = React.MutableRefObject<(() => void) | undefined>;
+
 type ReviewOptions = { mapPattern?: PlusMapPattern; onMapPattern?: (id: PlusMapPattern) => void };
 
-function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
-  writer: GardenV3Writer; onClose?: () => void; sample?: PlusGuideDestination; initialCraft?: CraftStart; startInMindMap?: boolean;
+function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
+  writer: GardenV3Writer; onClose?: () => void; requestCloseRef?: CloseRequestRef; sample?: PlusGuideDestination; initialCraft?: CraftStart; startInMindMap?: boolean;
 }) {
   const comparison = Boolean(onClose);
+  const reflectionDrafts = React.useState<ReflectionDrafts>({});
+  const composerDrafts = React.useRef<ComposerDrafts>(new Map()).current;
+  const reasonDrafts = React.useRef(new Map<string, string>()).current;
+  const captureClose = React.useRef<() => void>(undefined);
+  const closeFailedAt = React.useRef<string>(undefined);
+  const [closeWarning, setCloseWarning] = React.useState('');
+  async function close() {
+    // 閉じると保存先も閉じるので、先に入力中の文章を書き込む。
+    // 書けない・まだ保存していない入力があるときは、変えずにもう一度押した場合だけ閉じる。
+    const saved = await flushBufferedText();
+    const [reflections] = reflectionDrafts;
+    // つながりを保存できた組の理由は、書きかけに数えない。
+    const linked = new Set(writer.getSnapshot().connections.map(({ id }) => id));
+    const unsaved = composerDrafts.size > 0
+      || Array.from(reasonDrafts).some(([pair, reason]) => reason.trim() && !linked.has(pair))
+      || Object.entries(reflections)
+        .some(([day, draft]) => draft.body !== (writer.getSnapshot().reflections?.find((entry) => entry.day === day)?.body ?? ''));
+    const attempt = JSON.stringify([bufferedEditCount(), [...composerDrafts], [...reasonDrafts], reflections]);
+    // 注意が表示されたままもう一度押した場合だけ、保存せずに閉じる。
+    if ((saved && !unsaved) || (closeWarning && closeFailedAt.current === attempt)) onClose?.();
+    else {
+      closeFailedAt.current = attempt;
+      setCloseWarning(saved ? '保存していない振り返り・作品・つなぐ理由の入力があります。もう一度押すと、破棄して閉じます。'
+        : '書きかけを保存できませんでした。もう一度押すと、保存せずに閉じます。');
+    }
+  }
+  React.useEffect(() => {
+    if (!requestCloseRef) return;
+    requestCloseRef.current = () => { if (captureClose.current) captureClose.current(); else void close(); };
+    return () => { requestCloseRef.current = undefined; };
+  });
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
+  const [reflectionInput] = reflectionDrafts;
+  // 保存や入力が進んだら、前の「閉じる」の注意は消す。
+  React.useEffect(() => { setCloseWarning(''); }, [store, reflectionInput]);
   const status = React.useSyncExternalStore(writer.subscribe, writer.getStatus);
   const [reading, setReading] = React.useState<string>();
   const [pickingPattern, setPickingPattern] = React.useState(false);
@@ -171,7 +212,7 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
     try {
       const result = await writer.run(requirePlusAccess(createAtelier(args), canUseAtelier));
       if (result.ok) { setAtelier(args.id); createAttempt.current = undefined; setNotice(''); }
-      else setNotice(result.detail ?? 'アトリエを保存できませんでした。もう一度試せます。');
+      else setNotice(failureText(result, 'アトリエを保存できませんでした。もう一度試せます。'));
     } finally { creating.current = false; }
   }
 
@@ -187,15 +228,15 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
   }
 
   const detailedMap = <PlusMapScreen store={store} commit={commit} initialGroups={exampleGroups} comparison={comparison}
-    onBack={manualMap ? () => setManualMap(false) : undefined}
+    onBack={manualMap ? () => { setManualMap(false); setOrigin(undefined); } : undefined}
     onOpenSeed={openReading}
     onOpenCandidates={enabled.proposals ? (seedId, scope, origin) => setAi({ seedId, scope, origin }) : undefined}
     restoreContext={origin} canArrange={enabled.map && rights.arrangeMap}
     onOpenAtelier={enabled.atelier && rights.atelierAdvanced ? (seedId, materials, context) => void openAtelier(seedId, materials, context) : undefined} />;
-  return <View style={plusStyles.full}>
+  return <ReasonDrafts.Provider value={reasonDrafts}><View style={plusStyles.full}>
     <View style={[plusStyles.full, pickingPattern && styles.hidden]}>
     {!purchase && !data && (onClose ? !capture && (!mapImmersive || showFreeMap || overlay || manualMap) && <View style={styles.comparisonHeader}>
-      <IconButton label={sample ? '紹介ページに戻る' : '比較を閉じる'} icon={sample ? 'chevron-back' : 'close'} onPress={onClose} />
+      <IconButton label={sample ? '紹介ページに戻る' : '比較を閉じる'} icon={sample ? 'chevron-back' : 'close'} onPress={() => void close()} />
       {onMapPattern ? <Pressable ref={patternButton} accessibilityRole="button" accessibilityLabel="サンプルを切り替える"
         accessibilityHint={patternTitle} accessibilityState={{ expanded: pickingPattern }} onPress={() => setPickingPattern(true)}
         style={({ pressed }) => [styles.planLabel, styles.patternButton, pressed && studioStyles.quiet]}>
@@ -210,13 +251,15 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
       </View>}
       <Text style={styles.planTitle}>Plus</Text>
       <Switch accessibilityLabel="Plus を試す" value={!showFreeMap} onValueChange={(value) => {
-        if (!value) { setManualMap(false); closeMaterials(false); }
+        if (!value) { setManualMap(false); setOrigin(undefined); closeMaterials(false); }
+        else setReflectionPage(false);
         purchaseModel.setStatus(value ? 'active' : 'free');
       }} trackColor={{ true: theme.colors.primary }} />
     </View> : <View style={styles.tools}><Actions>
       {enabled.commerce && <PlusButton label="利用権の動作を試す" onPress={() => setPurchase(true)} />}
       {!overlay && <PlusButton label="データを書き出す・削除する" onPress={() => setData(true)} />}
     </Actions></View>)}
+    {!!closeWarning && <Text accessibilityRole="alert" style={[plusStyles.alert, styles.tools]}>{closeWarning}</Text>}
     <View style={[plusStyles.full, (purchase || data) && { display: 'none' }]}>
     {index.live.length ? <View style={[plusStyles.full, overlay && { display: 'none' }]}>
       {!comparison && <View style={styles.tools}><Actions>
@@ -241,7 +284,7 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
             onAtelierFromMemo={enabled.atelier && rights.atelierAdvanced ? (id, seedIds = [id], excerpts) => setCraft({ seedIds, excerpts }) : undefined} materials={materials}
             onCollection={enabled.collection ? (from) => setCollection({ backLabel: from === 'records' ? '記録に戻る' : 'その他に戻る' }) : undefined}
             onData={() => setData(true)} onPurchase={enabled.commerce ? () => setPurchase(true) : undefined} onManualMap={() => setManualMap('more')}
-            onMapImmersiveChange={setMapImmersive} />
+            onMapImmersiveChange={setMapImmersive} reflectionDrafts={reflectionDrafts} />
         </View>
         {manualMap && <View style={plusStyles.full}>{detailedMap}</View>}
       </> : detailedMap}
@@ -257,11 +300,11 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
         <StudioAction label="データを書き出す・削除する" onPress={() => setData(true)} />
       </Actions>}
     </ScrollView>}
-    {capture && <StudioCapture writer={writer} center={captureCenter ? { id: captureCenter.id, label: toSeedSnippet(captureCenter, 32) } : undefined}
+    {capture && <StudioCapture writer={writer} closeRef={captureClose} center={captureCenter ? { id: captureCenter.id, label: toSeedSnippet(captureCenter, 32) } : undefined}
       onClose={() => setCapture(undefined)} onSaved={() => setCapture(undefined)} />}
     {reflectionPage && <View style={plusStyles.full}><View style={styles.tools}>
       <StudioAction label="無料版の地図に戻る" icon="arrow-back-outline" onPress={() => setReflectionPage(false)} /></View>
-      <StudioRecords writer={writer} index={index} advanced={false} canCreateReflection={canArrange}
+      <StudioRecords writer={writer} index={index} advanced={false} canCreateReflection={canArrange} draftState={reflectionDrafts}
         onRead={(id) => { setReflectionPage(false); openReading(id); }} onWork={() => setCollection({})}
         onWrite={() => { setReflectionPage(false); setCapture({}); }} />
     </View>}
@@ -299,7 +342,7 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
       canUseAI={() => canDrawAI('workbench')} canCompose={canCompose} onBack={() => setCraft(undefined)}
       onDraft={(id) => { setCraft(undefined); closeMaterials(false); setAtelier(id); }}
       onWork={(id, source) => { setCraft(undefined); closeMaterials(false); setAtelier(id); setCollection({ source }); }} />}
-    {collection && <PlusCollectionScreen writer={writer} source={collection.source} initialWorkId={collection.workId} canCompose={enabled.collection && rights.composeWork}
+    {collection && <PlusCollectionScreen writer={writer} composerDrafts={composerDrafts} source={collection.source} initialWorkId={collection.workId} canCompose={enabled.collection && rights.composeWork}
       comparison={comparison} backLabel={collection.backLabel} onStartDraft={enabled.atelier && rights.atelierAdvanced ? () => {
         atelierReturn.current = collection; setCollection(undefined); setAtelierList(true);
       } : undefined}
@@ -307,7 +350,7 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
     </View>
     {purchase && <PlusPurchasePreview model={purchaseModel} comparison={comparison} onBack={() => setPurchase(false)} />}
     {data && <PlusDataScreen comparison={comparison} writer={writer} onBack={() => setData(false)}
-      onReset={() => { setData(false); setOrigin(undefined); setNotice(''); setManualMap(false); setMaterialIds([]); closeMaterials(false); }} />}
+      onReset={() => { setData(false); setOrigin(undefined); setNotice(''); setManualMap(false); setMaterialIds([]); closeMaterials(false); reflectionDrafts[1]({}); composerDrafts.clear(); reasonDrafts.clear(); setCloseWarning(''); }} />}
     </View>
     {pickingPattern && <ScrollView accessibilityViewIsModal onAccessibilityEscape={closePatternPicker}
       style={studioStyles.root} contentContainerStyle={studioStyles.content}>
@@ -316,11 +359,11 @@ function PreviewGarden({ writer, onClose, sample, initialCraft, startInMindMap, 
         label={`${title}例を開く`} icon={id === mapPattern ? 'checkmark-circle-outline' : icon}
         onPress={() => id === mapPattern ? closePatternPicker() : onMapPattern?.(id)} />)}
     </ScrollView>}
-  </View>;
+  </View></ReasonDrafts.Provider>;
 }
 
-export function PlusPreview({ onClose, sample, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
-  onClose?: () => void; sample?: PlusGuideDestination; startInMindMap?: boolean;
+export function PlusPreview({ onClose, requestCloseRef, sample, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
+  onClose?: () => void; requestCloseRef?: CloseRequestRef; sample?: PlusGuideDestination; startInMindMap?: boolean;
 } = {}) {
   const [example] = React.useState(() => sample ? createPlusReviewWriter(sample, mapPattern) : undefined);
   const [storedWriter, setWriter] = React.useState<GardenV3Writer>();
@@ -335,7 +378,7 @@ export function PlusPreview({ onClose, sample, startInMindMap, mapPattern, onMap
     let release!: () => void;
     const untilClosed = new Promise<void>((resolve) => { release = resolve; });
     async function boot() {
-      const storage = scopeStorage(tabOnly ? browserTabStorage() : AsyncStorage, plusPreviewPrefix, () => active);
+      const storage = scopeStorage(tabOnly ? browserTabStorage() : appStorage, plusPreviewPrefix, () => active);
       clearWorkFileCache();
       const result = await loadGardenV3(storage);
       if (!active) return false;
@@ -350,7 +393,12 @@ export function PlusPreview({ onClose, sample, startInMindMap, mapPattern, onMap
       if (await boot()) await untilClosed;
     }) : boot();
     void opening.catch(() => { if (active) setFailure('storage'); });
-    return () => { active = false; release(); };
+    return () => {
+      const shut = () => { active = false; release(); };
+      // 画面ごと閉じるときは、開いている入力欄を書いてから保存先を閉じる。
+      if (hasBufferedText()) void flushBufferedText().finally(shut);
+      else shut();
+    };
   }, [attempt, example, locks, tabOnly]);
   return <SafeAreaProvider><SafeAreaView style={plusStyles.paper}>
     {(!onClose || !writer || tabOnly) && <View style={styles.header}>
@@ -365,7 +413,7 @@ export function PlusPreview({ onClose, sample, startInMindMap, mapPattern, onMap
       ) : !onClose && <Text style={plusStyles.meta}>Kizashi Plus 開発プレビュー · 例のデータ</Text>}
       {tabOnly && writer && <Text style={plusStyles.meta}>例の庭はこのタブを開いている間だけ使えます。</Text>}
     </View>}
-    {writer ? <PreviewGarden writer={writer} onClose={onClose} sample={sample} initialCraft={example?.craft}
+    {writer ? <PreviewGarden writer={writer} onClose={onClose} requestCloseRef={requestCloseRef} sample={sample} initialCraft={example?.craft}
       startInMindMap={startInMindMap} mapPattern={mapPattern} onMapPattern={onMapPattern} /> : <View style={plusStyles.page}>
       {failure ? <><Text accessibilityRole="alert" style={plusStyles.alert}>{failure === 'busy'
         ? '別のタブで例の庭が開いています。そのタブを閉じてから、ここで読み込めます。'
