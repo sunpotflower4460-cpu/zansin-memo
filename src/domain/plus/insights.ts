@@ -50,7 +50,19 @@ function bodyKey(seed: Seed) {
     ? JSON.stringify([title.replace(/\d+$/, ''), body.slice(title.length)]) : body;
 }
 
-function features(seed: Seed) {
+type Features = ReturnType<typeof computeFeatures>;
+// メモは更新のたびに新しいオブジェクトになるので、同じオブジェクトの解析は使い回せる。
+const featureCache = new WeakMap<Seed, Features>();
+
+function features(seed: Seed): Features {
+  const cached = featureCache.get(seed);
+  if (cached) return cached;
+  const computed = computeFeatures(seed);
+  featureCache.set(seed, computed);
+  return computed;
+}
+
+function computeFeatures(seed: Seed) {
   const text = noteText(seed);
   const normalized = normalizeSearchText(text);
   return {

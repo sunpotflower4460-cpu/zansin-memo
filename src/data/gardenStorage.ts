@@ -56,11 +56,20 @@ export type LoadResult =
     }
   | { status: 'blocked'; reason: BlockedReason; detail?: string };
 
-const backupCorruptRaw = async (storage: StorageLike, raw: string): Promise<void> => {
+/** 壊れた原文を別のキーに残す。残せた（または同じ控えがすでにある）ときだけ true。 */
+const backupCorruptRaw = async (storage: StorageLike, raw: string): Promise<boolean> => {
+  try {
+    for (const key of await storage.getAllKeys()) {
+      if (key.startsWith(KEYS.corruptBackupPrefix) && (await storage.getItem(key)) === raw) return true;
+    }
+  } catch {
+    // 既存の控えを確かめられないときは、新しく退避する。
+  }
   try {
     await storage.setItem(`${KEYS.corruptBackupPrefix}:${new Date().toISOString().replace(/[:.]/g, '-')}`, raw);
+    return true;
   } catch {
-    // 退避は最善努力。失敗しても破壊的な書込みに進まない。
+    return false;
   }
 };
 
@@ -127,7 +136,10 @@ export const loadGarden = async (storage: StorageLike): Promise<LoadResult> => {
     if (parsed.reason === 'unsupported_version') {
       return { status: 'blocked', reason: 'unsupported_version' };
     }
-    await backupCorruptRaw(storage, mainRaw);
+    // 原文を残せないまま回復すると、次の保存で壊れた本体が失われる。
+    if (!(await backupCorruptRaw(storage, mainRaw))) {
+      return { status: 'blocked', reason: 'corrupt', detail: 'preserve_failed' };
+    }
     try {
       const backupRaw = await storage.getItem(KEYS.lastGood);
       const backup = backupRaw === null ? undefined : parseStoreV2(backupRaw);

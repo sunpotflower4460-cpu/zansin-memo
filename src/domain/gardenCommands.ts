@@ -36,6 +36,33 @@ const withoutDrafts = (store: GardenStoreV2, draftIds: string[] | undefined): Ga
     ? { ...store, drafts: store.drafts.filter((draft) => !draftIds.includes(draft.id)) }
     : store;
 
+/**
+ * 結果が分からなかった保存をやり直すと、同じIDのメモがもうあることがある。
+ * 二重には作らず、やり直しまでに直した入力を反映する。
+ * その間に詳細画面で直した・削除したメモは上書きせず、undefined（競合）を返す。
+ */
+const upsertCaptured = (seeds: Seed[], id: string, input: SeedCreateInput, now: string): Seed[] | undefined => {
+  const existing = seeds.find((seed) => seed.id === id);
+  if (!existing) {
+    return [buildSeed(id, input, now), ...seeds];
+  }
+  // 削除済みのメモに成功を返すと、入力が消えて何も残らないように見える。
+  if (existing.deletedAt) {
+    return undefined;
+  }
+  const wanted = buildSeed(id, input, now);
+  const fields = (seed: Seed) => JSON.stringify([seed.title ?? '', seed.body, seed.mood ?? '', seed.importance, seed.tags]);
+  if (fields(existing) === fields(wanted)) {
+    return seeds;
+  }
+  if (existing.updatedAt !== existing.createdAt) {
+    return undefined;
+  }
+  // updatedAt は作成時のままにする。確定するまで、何度でも入力を直して書き直せる。
+  const { title, body, mood, importance, tags } = wanted;
+  return seeds.map((seed) => (seed.id === id ? { ...seed, title, body, mood, importance, tags } : seed));
+};
+
 /** 新しいメモを残す。タイトル・分類・接続は不要。 */
 export const captureSeed = (args: { commandId: string; seedId: string; input: SeedCreateInput; now: string; draftId?: string }): GardenCommand => ({
   id: args.commandId,
@@ -44,14 +71,11 @@ export const captureSeed = (args: { commandId: string; seedId: string; input: Se
     if (!args.input.body.trim()) {
       return { rejected: 'empty_body' };
     }
-    // 再試行で同じIDのメモが既にあれば作り直さない。
-    if (findSeed(store, args.seedId)) {
-      return withoutDrafts(store, draftIds(args.draftId));
+    const seeds = upsertCaptured(store.seeds, args.seedId, args.input, args.now);
+    if (!seeds) {
+      return { rejected: 'conflict' };
     }
-    return withoutDrafts(
-      { ...store, seeds: [buildSeed(args.seedId, args.input, args.now), ...store.seeds] },
-      draftIds(args.draftId),
-    );
+    return withoutDrafts(seeds === store.seeds ? store : { ...store, seeds }, draftIds(args.draftId));
   },
 });
 
@@ -92,13 +116,16 @@ export const captureAndConnect = (args: {
       return { rejected: 'missing_center' };
     }
     const cleared = draftIds(args.draftId);
-    const exists = Boolean(findSeed(store, args.seedId));
-    const seeds = exists ? store.seeds : [buildSeed(args.seedId, args.input, args.now), ...store.seeds];
+    const seeds = upsertCaptured(store.seeds, args.seedId, args.input, args.now);
+    if (!seeds) {
+      return { rejected: 'conflict' };
+    }
     const id = connectionId(args.seedId, args.centerId);
     const connections = store.connections.some((connection) => connection.id === id)
       ? store.connections
       : [...store.connections, makeConnection(args.seedId, args.centerId, 'manual', args.now)];
-    return withoutDrafts({ ...store, seeds, connections }, cleared);
+    const unchanged = seeds === store.seeds && connections === store.connections;
+    return withoutDrafts(unchanged ? store : { ...store, seeds, connections }, cleared);
   },
 });
 
@@ -293,8 +320,11 @@ export const promoteToSprout = (args: {
     }
     const existing = center.synthesis;
 
-    // 再試行・連打: 同じ芽・同じ文なら、二重に作らない。
-    if (existing && existing.id === args.synthesisId && existing.statement === statement && !args.review) {
+    // 再試行・連打: 同じ芽・同じ文・同じ材料なら、二重に作らない。
+    const materialSet = (items: Array<Pick<SynthesisSource, 'seedId' | 'sourcePart'>>) =>
+      [...new Set(items.filter((item) => item.seedId !== args.centerId).map((item) => `${item.seedId}\u0000${item.sourcePart}`))].sort().join('\u0001');
+    if (existing && existing.id === args.synthesisId && existing.statement === statement && !args.review &&
+      materialSet(existing.sources) === materialSet(args.materials)) {
       return withoutDrafts(store, draftIds(args.draftId));
     }
     if (existing && !args.review && existing.id !== args.synthesisId) {
@@ -368,8 +398,9 @@ export const promoteToSprout = (args: {
     const next: Seed = {
       ...center,
       synthesis,
-      // 既存の木は降格しない。種・保管からの採用は芽にする。
-      growthState: center.growthState === 'tree' ? 'tree' : 'sprout',
+      // 既存の木は降格しない（保管した花の文を直しても花のまま）。種・保管からの採用は芽にする。
+      growthState: center.growthState === 'tree' || (args.review && center.growthState === 'archived' && center.archivedFrom === 'tree')
+        ? 'tree' : 'sprout',
     };
     return withoutDrafts(
       { ...store, seeds: store.seeds.map((seed) => (seed.id === center.id ? next : seed)) },
@@ -455,8 +486,8 @@ export const undoPromotion = (args: {
       seed.synthesis.id !== args.savedSynthesisId ||
       seed.synthesis.updatedAt !== args.savedSynthesisUpdatedAt ||
       seed.growthState !== args.savedGrowthState ||
-      // 保存のあとに書き始めた芽の下書きがあれば、それと取り違えないよう戻さない。
-      store.drafts.some((draft) => draft.kind === 'synthesis' && draft.targetSeedId === seed.id)
+      // 保存のあとに書き始めた芽の下書きがあれば、それと取り違えないよう戻さない。保存前からの下書きは妨げない。
+      store.drafts.some((draft) => draft.kind === 'synthesis' && draft.targetSeedId === seed.id && draft.updatedAt > args.savedSynthesisUpdatedAt)
     ) {
       return { rejected: 'changed_since_save' };
     }

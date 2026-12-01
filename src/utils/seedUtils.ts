@@ -93,7 +93,8 @@ export const updateSeedResurfacingMeta = (
 export const parseTags = (raw: string): string[] =>
   cleanArray(
     raw
-      .split(',')
+      // 日本語キーボードの読点・全角コンマ・半角カナの読点でも区切る。
+      .split(/[,、，､]/)
       .map((part) => part.trim())
       .filter(Boolean),
   );
@@ -120,8 +121,11 @@ const buildResurfacingScore = (seed: Seed, now: Date, hasActiveLink = false): nu
 // 今日の種の候補にできるのはアーカイブされていない種だけ。pickTodaySeed と syncResurfacedSeed で同じ条件を使う。
 const isResurfacableSeed = (seed: Seed): boolean => seed.growthState !== 'archived';
 
-export const pickTodaySeed = (seeds: Seed[], connections: SeedConnection[] = []): ResurfacedSeed | undefined => {
-  const candidates = seeds.filter(isResurfacableSeed);
+/** excludeId は、いま表示している種。ほかに候補があれば選ばない（「別の種」が同じ種を出さないように）。 */
+export const pickTodaySeed = (seeds: Seed[], connections: SeedConnection[] = [], excludeId?: string): ResurfacedSeed | undefined => {
+  const eligible = seeds.filter(isResurfacableSeed);
+  const others = eligible.filter((seed) => seed.id !== excludeId);
+  const candidates = others.length > 0 ? others : eligible;
   if (candidates.length === 0) {
     return undefined;
   }

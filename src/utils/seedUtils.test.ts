@@ -227,3 +227,9 @@ test('pickTodaySeed explains a resurfacing caused by a recently active linked se
   assert.equal(picked?.seed.id, 'quiet');
   assert.equal(picked?.reason, 'つながる種が、最近育っています');
 });
+
+test('pickTodaySeed does not offer the memo on screen again while another one exists', () => {
+  const seeds = ['a', 'b'].map((id) => ({ ...createBaseSeed(), id }));
+  for (let i = 0; i < 40; i += 1) assert.equal(pickTodaySeed(seeds, [], 'a')?.seed.id, 'b');
+  assert.equal(pickTodaySeed([seeds[0]], [], 'a')?.seed.id, 'a');
+});

@@ -183,7 +183,9 @@ export function captureMapReturn(view: MapView, saved: readonly MapView[], scrol
     origin: isSaved ? { kind: 'saved', mapViewId: view.id, mapRevision: view.revision } : { kind: 'unsaved', localViewId: view.id, localRevision: view.revision },
     scope: view.scope, focus: mapFocus(view), layoutSnapshot: { layoutVersion: view.layoutVersion, positions: view.positions, displayGroups: view.displayGroups },
     viewport: view.viewport, expandedGroupIds: view.expandedGroupIds ?? [], selectedSeedIds: view.selectedSeedId ? [view.selectedSeedId] : [],
-    navigationTrail: [], focusedControlId: view.selectedSeedId, listScrollOffset: scroll, searchText: view.searchText, presentation: view.presentation,
+    navigationTrail: [], focusedControlId: view.selectedSeedId,
+    // iOS の端の引っ張りは負の値になる。負のまま保存すると、次の読込で全体が読めなくなる。
+    listScrollOffset: Math.max(0, scroll), searchText: view.searchText, presentation: view.presentation,
   };
 }
 
