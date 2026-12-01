@@ -1,6 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as React from 'react';
 import type { Draft, GardenStoreV2 } from '../domain/types';
+import { appStorage } from './appStorage';
 import { emptyStore } from './gardenModel';
 import { type BlockedReason, type LoadResult, loadGarden } from './gardenStorage';
 import { type CommitResult, type GardenCommand, GardenWriter, type WriterStatus } from './gardenWriter';
@@ -27,7 +27,7 @@ export const useGarden = () => {
     let unsubscribe: (() => void) | undefined;
 
     void (async () => {
-      const result = await loadGarden(AsyncStorage);
+      const result = await loadGarden(appStorage);
       if (!active) {
         return;
       }
@@ -35,7 +35,7 @@ export const useGarden = () => {
         setPhase({ kind: 'blocked', reason: result.reason, detail: result.detail });
         return;
       }
-      const writer = new GardenWriter(AsyncStorage, result.store, { needsInitialPersist: result.needsInitialPersist });
+      const writer = new GardenWriter(appStorage, result.store, { needsInitialPersist: result.needsInitialPersist });
       writerRef.current = writer;
       unsubscribe = writer.subscribe(() => {
         setStore(writer.getSnapshot());
@@ -58,6 +58,7 @@ export const useGarden = () => {
   );
   const getStore = React.useCallback((): GardenStoreV2 => writerRef.current?.getSnapshot() ?? emptyStore(), []);
   const getDrafts = React.useCallback((): Draft[] => writerRef.current?.getDrafts() ?? [], []);
+  const getStatus = React.useCallback((): WriterStatus => writerRef.current?.getStatus() ?? IDLE_STATUS, []);
   const saveDraft = React.useCallback((draft: Draft | null, draftId?: string) => writerRef.current?.saveDraft(draft, draftId), []);
   const flushDrafts = React.useCallback(() => writerRef.current?.flushDrafts() ?? Promise.resolve(undefined), []);
   const deleteAll = React.useCallback(
@@ -69,5 +70,5 @@ export const useGarden = () => {
     [],
   );
 
-  return { phase, store, status, run, getStore, getDrafts, saveDraft, flushDrafts, deleteAll, retryDeleteAll };
+  return { phase, store, status, run, getStore, getDrafts, getStatus, saveDraft, flushDrafts, deleteAll, retryDeleteAll };
 };

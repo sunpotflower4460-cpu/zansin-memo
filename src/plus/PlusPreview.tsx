@@ -1,9 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { SectionCard } from '../components/SectionCard';
+import { appStorage } from '../data/appStorage';
 import { loadGardenV3 } from '../data/gardenV3Storage';
 import { GardenV3Writer, type PlusCommand } from '../data/gardenV3Writer';
 import { buildPlusExample, buildStudioExample } from '../data/plusExample';
@@ -335,7 +335,7 @@ export function PlusPreview({ onClose, sample, startInMindMap, mapPattern, onMap
     let release!: () => void;
     const untilClosed = new Promise<void>((resolve) => { release = resolve; });
     async function boot() {
-      const storage = scopeStorage(tabOnly ? browserTabStorage() : AsyncStorage, plusPreviewPrefix, () => active);
+      const storage = scopeStorage(tabOnly ? browserTabStorage() : appStorage, plusPreviewPrefix, () => active);
       clearWorkFileCache();
       const result = await loadGardenV3(storage);
       if (!active) return false;
