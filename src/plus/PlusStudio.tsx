@@ -13,6 +13,7 @@ import { restoreProposalPair, updateSeedPermission } from '../domain/plus/propos
 import { initialStudioPreferences, saveStudioArrangement, saveStudioPreferences } from '../domain/plus/studio';
 import { createId } from '../utils/ids';
 import { toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 import { InsightCard, StudioInsights } from './StudioInsights';
 import { PlusGuideScreen } from './PlusGuideScreen';
 import type { PlusGuideDestination } from './plusGuide';
@@ -20,7 +21,7 @@ import { StudioMapPanel } from './StudioMapPanel';
 import { StudioMaterialBar, type StudioMaterials } from './StudioMaterials';
 import { StudioMore } from './StudioMore';
 import { StudioNoteList } from './StudioNoteList';
-import { StudioRecords } from './StudioRecords';
+import { StudioRecords, type ReflectionDraftState } from './StudioRecords';
 import { IconButton, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
 import { useStudioSuggestions } from './studioSuggestionState';
 
@@ -42,10 +43,11 @@ type StudioProps = {
   onAtelier?: () => void; onAtelierFromMemo?: (id: string, materials?: string[], excerpts?: CraftExcerpt[]) => void; onCollection?: (from: 'more' | 'records') => void;
   materials?: StudioMaterials;
   onData: () => void; onPurchase?: () => void; onManualMap: () => void; onMapImmersiveChange?: (active: boolean) => void;
+  reflectionDrafts?: ReflectionDraftState;
 };
 
 export function PlusStudio({ writer, initialDestination, startInMindMap, canArrange, canSuggest, onRead, onWrite, onAtelier, onAtelierFromMemo, onCollection, materials, onData, onPurchase,
-  onManualMap, onMapImmersiveChange }: StudioProps) {
+  onManualMap, onMapImmersiveChange, reflectionDrafts }: StudioProps) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const { height } = useWindowDimensions();
   const index = React.useMemo(() => indexMap(store.seeds, store.connections), [store.connections, store.seeds]);
@@ -166,7 +168,7 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
 
   async function changeMap(patch: Partial<StudioPreferences>) {
     const result = await writer.run(requirePlusAccess(saveStudioPreferences(patch, createId()), canArrange));
-    setMapNotice(result.ok ? undefined : result.detail ?? '表示スタイルを保存できませんでした。');
+    setMapNotice(result.ok ? undefined : failureText(result, '表示スタイルを保存できませんでした。'));
   }
 
   async function apply(command: PlusCommand, message: string) {
@@ -174,7 +176,7 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
     handling.current = true; setPending(true);
     try {
       const result = await writer.run(requirePlusAccess(command, canSuggest));
-      setNotice(result.ok ? message : result.detail ?? '変更を保存できませんでした。');
+      setNotice(result.ok ? message : failureText(result, '変更を保存できませんでした。'));
       return result.ok;
     } finally { handling.current = false; setPending(false); }
   }
@@ -190,11 +192,12 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
   async function settle(entry: Suggestion, action: 'connect' | 'dismiss', fromMap: boolean, note?: string) {
     const saved = await apply(settleInsight(entry, action, createId(), new Date().toISOString(), note),
       action === 'connect' ? 'つながりを保存しました' : '候補を見送りました');
-    if (!saved || !fromMap) return;
+    if (!saved || !fromMap) return saved;
     setReview((before) => before === entry ? undefined : before);
     setPreview((before) => before?.kind === 'suggestions' && before.center === entry.from.id ? { ...before,
       selected: action === 'connect' ? entry.to.id : entry.from.id, emphasisId: action === 'connect' ? entry.to.id : undefined,
     } : before);
+    return saved;
   }
 
   return <View style={studioStyles.root}>
@@ -209,7 +212,7 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
         placement={!preview ? store.studioArrangements?.find((item) => item.centerId === center.id)?.placements : undefined}
         onSavePlacement={async (id, next, expected) => {
           const result = await writer.run(requirePlusAccess(saveStudioArrangement(id, next, expected, createId()), canArrange));
-          return result.ok ? undefined : result.detail ?? '配置を保存できませんでした。';
+          return result.ok ? undefined : failureText(result, '配置を保存できませんでした。');
         }}
         back={!preview && previous ? { title: toSeedSnippet(previous.seed, 50), onPress: () => restoreVisit(previous.position) } : undefined}
         onSearch={(onReturn) => { returnFromPick.current = onReturn; setPick('map'); }} onGuide={openGuide} onSettings={(patch) => void changeMap(patch)}
@@ -225,7 +228,7 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
         setPreview({ kind: 'suggestions', center: focusId, selected: id, emphasisId: id, returnTo: 'ai' });
         setNotice(undefined); setTab('map');
       }}
-      onSettle={(entry, action, note) => void settle(entry, action, false, note)}
+      onSettle={(entry, action, note) => settle(entry, action, false, note)}
       onRestore={(id) => void apply(restoreProposalPair(focusId, id, createId()), '見送りを解除しました')}
       onPermission={(include) => void apply(updateSeedPermission(createId(), focusId, permissionFor(store, focusId)?.epoch ?? 0,
         { discovery: include ? 'include' : 'exclude' }, new Date().toISOString()), include ? '候補に含めました' : '自動候補から外しました')} /> :
@@ -233,7 +236,7 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
         <Text style={studioStyles.text}>このビルドでは提案機能が無効です。</Text></ScrollView>}
     </View>
     <View style={[studioStyles.root, (tab !== 'records' || pick || guide) && styles.hidden]}>
-      <StudioRecords writer={writer} index={index} advanced={canArrange()} canCreateReflection={canArrange}
+      <StudioRecords writer={writer} index={index} advanced={canArrange()} canCreateReflection={canArrange} draftState={reflectionDrafts}
         onRead={(id) => onRead(id, undefined, '記録に戻る')} onRelation={([from, to]) => {
           setPreview({ kind: 'connection', center: from, selected: to, emphasisId: to, returnTo: 'records' });
           setNotice(undefined); setTab('map');
@@ -268,7 +271,7 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
       {notice && <Text accessibilityLiveRegion="polite" style={studioStyles.status}>{notice}</Text>}
       {canSuggest() && isInsightCurrent(review, store) ? <InsightCard onCraft={craftPair} suggestion={review} pending={pending}
         onRead={(id, onReturn) => onRead(id, onReturn, '候補に戻る')}
-        onSettle={(entry, action, note) => void settle(entry, action, true, note)} /> :
+        onSettle={(entry, action, note) => settle(entry, action, true, note)} /> :
         <Text style={studioStyles.muted}>候補を開き直すと、今のメモを確認できます。</Text>}
     </ScrollView>}
     {materials && !guide && !review && !pick && !fullMap && <StudioMaterialBar materials={materials} />}

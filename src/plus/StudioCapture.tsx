@@ -9,8 +9,9 @@ import { createId } from '../utils/ids';
 import { PlusInput } from './PlusUI';
 import { IconButton, StudioAction, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
-export function StudioCapture({ writer, center, onClose, onSaved }: {
+export function StudioCapture({ writer, center, onClose, onSaved, closeRef }: {
   writer: GardenV3Writer; center?: { id: string; label: string }; onClose: () => void; onSaved: () => void;
+  closeRef?: React.MutableRefObject<(() => void) | undefined>;
 }) {
   const [title, setTitle] = React.useState('');
   const [body, setBody] = React.useState('');
@@ -27,6 +28,12 @@ export function StudioCapture({ writer, center, onClose, onSaved }: {
     showConfirm('書きかけを破棄しますか？', '入力した内容はまだ保存されていません。',
       [{ text: '書き続ける', style: 'cancel' }, { text: '破棄する', style: 'destructive', onPress: onClose }]);
   }
+
+  React.useEffect(() => {
+    if (!closeRef) return;
+    closeRef.current = () => { if (!saving.current) close(); };
+    return () => { closeRef.current = undefined; };
+  });
 
   async function save() {
     if (saving.current || !body.trim()) return;

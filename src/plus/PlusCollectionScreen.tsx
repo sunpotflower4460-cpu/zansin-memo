@@ -12,8 +12,9 @@ import { readSource } from '../domain/plus/sources';
 import { showConfirm } from '../utils/confirm';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 import { Actions, focusControl, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
-import { PlusWorkPaper, paperMap } from './PlusWorkPaper';
+import { PAPER_BASE_WIDTH, PlusWorkPaper, paperMap, paperOverflows } from './PlusWorkPaper';
 import { StudioCraftSources } from './StudioCraftSources';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import { useBufferedText } from './useBufferedText';
@@ -23,9 +24,12 @@ import type { GeneratedWorkFile } from './workFileTypes';
 const now = () => new Date().toISOString();
 const missingWork = '開いていた作品の版を確認できません';
 
-export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, canCompose, canComposeNow, comparison, backLabel, onStartDraft }: {
+/** 作品にする前の入力。画面を閉じても残せるよう、呼び出し側が版のIDごとに持つ。 */
+export type ComposerDrafts = Map<string, { title: string; text: string }>;
+
+export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, canCompose, canComposeNow, comparison, backLabel, onStartDraft, composerDrafts }: {
   writer: GardenV3Writer; source?: AtelierRevision; initialWorkId?: string; onBack: () => void; canCompose: boolean; canComposeNow: () => boolean;
-  comparison?: boolean; backLabel?: string; onStartDraft?: () => void;
+  comparison?: boolean; backLabel?: string; onStartDraft?: () => void; composerDrafts?: ComposerDrafts;
 }) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const [composing, setComposing] = React.useState(source);
@@ -44,7 +48,7 @@ export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, ca
     setNotice('');
     setSelected({ collectionItemId: work.itemId, collectionRevisionId: work.id, scrollOffset: 0 });
   };
-  if (composing) return <Composer writer={writer} source={composing} store={store} comparison={comparison}
+  if (composing) return <Composer writer={writer} source={composing} store={store} comparison={comparison} drafts={composerDrafts}
     onCancel={source ? onBack : () => setComposing(undefined)} canCompose={canCompose} canComposeNow={canComposeNow}
     onSave={(work) => { setComposing(undefined); setChoosing(false); open(work); }} />;
 
@@ -123,12 +127,16 @@ export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, ca
   </ScrollView>;
 }
 
-function Composer({ writer, store, source, onCancel, onSave, canCompose, canComposeNow, comparison }: {
+function Composer({ writer, store, source, onCancel, onSave, canCompose, canComposeNow, comparison, drafts }: {
   writer: GardenV3Writer; store: GardenStoreV3; source: AtelierRevision; onCancel: () => void; onSave: (work: CollectionRevision) => void;
-  canCompose: boolean; canComposeNow: () => boolean; comparison?: boolean;
+  canCompose: boolean; canComposeNow: () => boolean; comparison?: boolean; drafts?: ComposerDrafts;
 }) {
-  const [title, setTitle] = React.useState(source.title ?? '');
-  const [text, setText] = React.useState(source.text);
+  const [title, setTitle] = React.useState(() => drafts?.get(source.id)?.title ?? source.title ?? '');
+  const [text, setText] = React.useState(() => drafts?.get(source.id)?.text ?? source.text);
+  const remember = (next: { title: string; text: string }) => {
+    if (next.title === (source.title ?? '') && next.text === source.text) drafts?.delete(source.id);
+    else drafts?.set(source.id, next);
+  };
   const [layout, setLayout] = React.useState<NonNullable<CollectionRevision['layout']>>(defaultWorkLayout);
   const [page, setPage] = React.useState(false);
   const [paperOptions, setPaperOptions] = React.useState(false);
@@ -165,8 +173,11 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
     try {
       const result = await writer.run(requirePlusAccess(preview.command, canComposeNow));
       const work = writer.getSnapshot().collectionRevisions.find(({ id }) => id === preview.content.work.id);
-      if (result.ok && work) onSave(work);
-      else setNotice(!result.ok && result.detail || '作品を保存できませんでした。内容は残っています。');
+      if (result.ok && work) {
+        drafts?.delete(source.id);
+        onSave(work);
+      }
+      else setNotice(failureText(result.ok ? {} : result, '作品を保存できませんでした。内容は残っています。'));
     } finally { saving.current = false; setBusy(false); }
   }
 
@@ -176,7 +187,7 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
       <StudioTitle title="作品のプレビュー" back={{ label: '内容を選び直す', onPress: () => setPreview(undefined), disabled: busy }} />
       <StudioCraftSources store={store} ids={source.insertedSuggestionIds} label="もとにした案と一節" />
       <PlusWorkPaper content={preview.content} width={paperWidth} height={height} paperRef={paperRef} onMeasure={setUsed} />
-      {used > height && <Text style={plusStyles.alert}>この内容は一枚に収まりません。文章や出典を調整できます。</Text>}
+      {paperOverflows(used, height) && <Text style={plusStyles.alert}>この内容は一枚に収まりません。文章や出典を調整できます。</Text>}
       {notice && <Text accessibilityLiveRegion="polite" style={plusStyles.alert}>{notice}</Text>}
       <StudioAction label="作品集に残す" icon="checkmark" primary disabled={busy || !canCompose} onPress={() => void save()} />
       {!canCompose && <Text style={plusStyles.meta}>新しい作品を保存できる利用権の確認が必要です。編集中の文章は残っています。</Text>}
@@ -189,8 +200,8 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
     <StudioSegments label="作品のかたち" items={[{ id: 'card', label: 'ことばカード', icon: 'copy-outline' },
       { id: 'page', label: '地図と文章の1ページ', icon: 'map-outline' }]}
       value={page ? 'page' : 'card'} onChange={(value) => setPage(value === 'page')} />
-    <PlusInput accessibilityLabel="作品の題名" placeholder="題名（任意）" value={title} onChangeText={setTitle} />
-    <PlusInput accessibilityLabel="作品に残す文章" value={text} multiline onChangeText={setText} />
+    <PlusInput accessibilityLabel="作品の題名" placeholder="題名（任意）" value={title} onChangeText={(value) => { setTitle(value); remember({ title: value, text }); }} />
+    <PlusInput accessibilityLabel="作品に残す文章" value={text} multiline onChangeText={(value) => { setText(value); remember({ title, text: value }); }} />
     {!canCompose && <Text style={plusStyles.meta}>新しい作品の保存には利用権が必要です。入力中の文章はここで読めます。</Text>}
     {comparison && <StudioAction label={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'} title={paperOptions ? '設定を閉じる' : '紙面・出典'}
       icon="options-outline" onPress={() => setPaperOptions(!paperOptions)} />}
@@ -244,8 +255,8 @@ function WorkView({ content, context, newer, store, writer, onList, onRevision, 
   const dimension = useWindowDimensions();
   const width = Math.max(210, Math.min(560, dimension.width - 70));
   const height = Math.round(width * (work.kind === 'word_card' ? 1.25 : Math.SQRT2));
-  const crowded = paperMap(content, width - Math.round(width * 0.09) * 2, Math.round(height * 0.30)).crowded;
-  const overflow = used > height || crowded;
+  const crowded = paperMap(content, width - Math.round(width * 0.09) * 2, Math.round(height * 0.30), width / PAPER_BASE_WIDTH).crowded;
+  const overflow = paperOverflows(used, height) || crowded;
   const isCurrent = !newer;
   const last = store.collectionExportReceipts.filter((receipt) => receipt.itemId === work.itemId).at(-1);
   const key = workOutputKey(content);
@@ -373,7 +384,8 @@ function WorkEditor({ writer, store, work, onBack, onSave }: {
     async (value, expected, operationId) => {
       const changed = JSON.parse(value) as { title: string; text: string };
       const result = await writer.run(saveWorkDraft({ ...changed, itemId: work.itemId, base: work.id, expected, at: now(), operationId }));
-      return result.ok ? { revision: expected + 1 } : { error: result.detail ?? '下書きを保存できませんでした。入力は残っています。' };
+      return result.ok ? { revision: expected + 1 }
+        : { error: failureText(result, '下書きを保存できませんでした。入力は残っています。'), rejected: result.reason === 'rejected' };
     });
   const form = JSON.parse(buffered.text) as { title: string; text: string };
   async function save() {
@@ -387,7 +399,7 @@ function WorkEditor({ writer, store, work, onBack, onSave }: {
       const result = await writer.run(saveWorkEdit(work.itemId, work.id, latest.editRevision, planned.current, now()));
       const next = writer.getSnapshot().collectionRevisions.find(({ id }) => id === planned.current);
       if (result.ok) { if (next) onSave(next); else onBack(); }
-      else setNotice(result.detail ?? '作品を保存できませんでした。入力は残っています。');
+      else setNotice(failureText(result, '作品を保存できませんでした。入力は残っています。'));
     } finally { lock.current = false; }
   }
   return <ScrollView contentContainerStyle={plusStyles.page} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">

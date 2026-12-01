@@ -2,16 +2,19 @@ import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { ActivityIndicator, Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import type { ReturnTypeOfInsights } from './studioSuggestionState';
+import { connectionId } from '../data/gardenModel';
 import { insightMaterials, type InsightExcerpt, type Suggestion } from '../domain/plus/insights';
 import type { Seed } from '../domain/types';
 import { theme } from '../styles/theme';
 import { toSeedSnippet } from '../utils/seedText';
 import { PlusInput, focusControl } from './PlusUI';
 import { craftMaterialMarks, StudioCraftMark } from './StudioCraftVisuals';
+import { useReasonDraft } from './reasonDrafts';
 import { IconButton, StudioAction, StudioSegments, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
 
 type ReadOriginal = (id: string, onReturn?: () => void) => void;
-type DecideInsight = (suggestion: Suggestion, action: 'connect' | 'dismiss', note?: string) => void;
+/** false が返ったら保存できていないので、入力は残す。 */
+type DecideInsight = (suggestion: Suggestion, action: 'connect' | 'dismiss', note?: string) => Promise<boolean>;
 const relationIcons = { '目的と手がかり': 'key-outline', '共通のテーマ': 'text-outline', '意味が近い記録': 'sparkles-outline',
   '共通のつなぎ役': 'git-network-outline' } satisfies Record<Suggestion['kind'], StudioIcon>;
 
@@ -49,9 +52,9 @@ export function InsightCard({ suggestion, pending, onRead, onSettle, onMap, onCr
   const { width, fontScale } = useWindowDimensions();
   const stacked = width < 305 || fontScale > 1.3;
   const [showReason, setShowReason] = React.useState(false);
-  const [note, setNote] = React.useState<string>();
   const bridgeOpener = React.useRef<View>(null);
   const [first, second] = insightMaterials(suggestion);
+  const [note, setNote] = useReasonDraft(connectionId(first.seed.id, second.seed.id));
   const purpose = suggestion.goal !== undefined;
   const bridge = suggestion.bridge;
   return <View style={[studioStyles.card, styles.insight]} testID="studio-insight-card">
@@ -83,7 +86,7 @@ export function InsightCard({ suggestion, pending, onRead, onSettle, onMap, onCr
       editable={!pending} maxLength={300} multiline style={styles.reasonInput} />}
     <View style={stacked ? styles.stack : styles.pairedActions}>
       <View style={!stacked && studioStyles.grow}><StudioAction label="つながりを保存" title={note === undefined ? 'つなぐ' : '保存する'}
-        primary icon="link-outline" disabled={pending} onPress={() => { Keyboard.dismiss(); onSettle(suggestion, 'connect', note); }} /></View>
+        primary icon="link-outline" disabled={pending} onPress={() => { Keyboard.dismiss(); void onSettle(suggestion, 'connect', note); }} /></View>
       {onCraft && suggestion.evidence.every(({ quote }) => quote) && <View style={!stacked && studioStyles.grow}>
         <StudioAction label="この2枚でアイデアをつくる" title="作業台へ" icon="construct-outline" disabled={pending} onPress={() => onCraft(suggestion)} />
       </View>}
@@ -93,7 +96,7 @@ export function InsightCard({ suggestion, pending, onRead, onSettle, onMap, onCr
       <StudioAction label={note === undefined ? '理由を添える' : '理由の入力を取り消す'} title={note === undefined ? '理由を添える' : '入力を取り消す'}
         icon={note === undefined ? 'pencil-outline' : 'close-outline'} plain disabled={pending}
         onPress={() => { if (note !== undefined) Keyboard.dismiss(); setNote(note === undefined ? '' : undefined); }} />
-      <StudioAction label="見送る" plain disabled={pending} onPress={() => onSettle(suggestion, 'dismiss')} />
+      <StudioAction label="見送る" plain disabled={pending} onPress={() => { void onSettle(suggestion, 'dismiss').then((saved) => { if (saved) setNote(undefined); }); }} />
     </View>
   </View>;
 }
