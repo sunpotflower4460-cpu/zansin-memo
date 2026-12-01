@@ -1,10 +1,9 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { KEYS } from './gardenStorage';
+import { KEYS, type StorageLike } from './gardenStorage';
 
 // 「今回は見送る」で外した候補の組合せ（向きに依存しないペア）。画面設定で、メモの意味データではない。
 // 手動の検索・接続は妨げない。「見送った候補を戻す」で解除できる。全データ削除の対象キーに含まれる。
 
-type Storage = Pick<typeof AsyncStorage, 'getItem' | 'setItem'>;
+type Storage = Pick<StorageLike, 'getItem' | 'setItem'>;
 
 export const parseDismissed = (raw: string | null): Set<string> => {
   if (!raw) {
@@ -18,20 +17,22 @@ export const parseDismissed = (raw: string | null): Set<string> => {
   }
 };
 
-export const loadDismissed = async (storage: Storage = AsyncStorage): Promise<Set<string>> => {
+/** 読めなかったときは undefined。空とは区別して、保存済みの一覧を上書きしないようにする。 */
+export const loadDismissed = async (storage: Storage): Promise<Set<string> | undefined> => {
   try {
     return parseDismissed(await storage.getItem(KEYS.dismissedSuggestions));
   } catch {
-    return new Set();
+    return undefined;
   }
 };
 
-// 最善努力。保存できなくても、そのセッション中は見送りが効く。
-export const saveDismissed = async (dismissed: Set<string>, storage: Storage = AsyncStorage): Promise<void> => {
+// 保存できなくても、そのセッション中は見送りが効く。保存できたかを返す。
+export const saveDismissed = async (dismissed: Set<string>, storage: Storage): Promise<boolean> => {
   try {
     await storage.setItem(KEYS.dismissedSuggestions, JSON.stringify(Array.from(dismissed)));
+    return true;
   } catch {
-    // Best-effort only.
+    return false;
   }
 };
 

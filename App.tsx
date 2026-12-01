@@ -50,6 +50,7 @@ import { createId } from './src/utils/ids';
 import { PRIVACY_POLICY_URL, SUPPORT_URL } from './src/config/appInfo';
 import { buildTransformOutput, getLocalDateKey, pickTodaySeed, syncResurfacedSeed } from './src/utils/seedUtils';
 import { buildAdjacency, dismissKey } from './src/utils/links';
+import { appStorage } from './src/data/appStorage';
 import { dismissedKeysFor, loadDismissed, saveDismissed } from './src/data/suggestionPrefs';
 
 if (Platform.OS !== 'web') {
@@ -191,6 +192,7 @@ function CoreApp() {
   const [undo, setUndo] = React.useState<UndoInfo | undefined>();
   /** 「今回は見送る」にした候補のペア（画面設定。次回起動後も残る）。 */
   const [dismissed, setDismissed] = React.useState<Set<string>>(new Set());
+  const dismissedKnownRef = React.useRef(false);
   const [stateFilter, setStateFilter] = React.useState<GrowthState | 'all'>('all');
   const [tagFilter, setTagFilter] = React.useState<string | null>(null);
   const [sortType, setSortType] = React.useState<'updated' | 'importance'>('updated');
@@ -757,27 +759,42 @@ function CoreApp() {
 
   React.useEffect(() => {
     let active = true;
-    void loadDismissed().then((loaded) => {
-      if (active) setDismissed(loaded);
+    void loadDismissed(appStorage).then((loaded) => {
+      if (!active || !loaded) return;
+      dismissedKnownRef.current = true;
+      setDismissed(loaded);
     });
     return () => {
       active = false;
     };
   }, []);
 
+  /** 見送りの一覧を変えて保存する。起動時に読めていなければ、読み直して重ねてから書く。 */
+  const changeDismissed = async (change: (current: Set<string>) => Set<string>): Promise<boolean> => {
+    setDismissed(change);
+    let base = dismissed;
+    if (!dismissedKnownRef.current) {
+      const stored = await loadDismissed(appStorage);
+      if (!stored) return false;
+      dismissedKnownRef.current = true;
+      base = new Set([...stored, ...base]);
+      setDismissed(change(base));
+    }
+    return saveDismissed(change(base), appStorage);
+  };
+
   const handleDismissSuggestion = (seedId: string, otherId: string) => {
-    const next = new Set(dismissed).add(dismissKey(seedId, otherId));
-    setDismissed(next);
-    void saveDismissed(next);
-    showToast('今回は見送りました。同じ組合せは出しません');
+    void changeDismissed((current) => new Set(current).add(dismissKey(seedId, otherId))).then((saved) =>
+      showToast(saved ? '今回は見送りました。同じ組合せは出しません' : '今回は見送りました。端末に保存できなかったので、開き直すとまた出ることがあります'),
+    );
   };
 
   const handleRestoreDismissed = (seedId: string) => {
-    const next = new Set(dismissed);
-    for (const key of dismissedKeysFor(dismissed, seedId)) next.delete(key);
-    setDismissed(next);
-    void saveDismissed(next);
-    showToast('見送った候補を戻しました');
+    void changeDismissed((current) => {
+      const next = new Set(current);
+      for (const key of dismissedKeysFor(current, seedId)) next.delete(key);
+      return next;
+    }).then((saved) => showToast(saved ? '見送った候補を戻しました' : '見送った候補を戻しました。端末には保存できませんでした'));
   };
 
   // 帯の表示時間が、画面の描き直しのたびに延びないようにする。

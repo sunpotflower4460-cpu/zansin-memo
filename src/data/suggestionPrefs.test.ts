@@ -17,7 +17,7 @@ test('dismissed pairs survive a restart (round trip) and ignore broken data', as
   const storage = memory();
   await saveDismissed(new Set([dismissKey('b', 'a'), dismissKey('c', 'a')]), storage);
   const loaded = await loadDismissed(storage);
-  assert.deepEqual(Array.from(loaded).sort(), [dismissKey('a', 'b'), dismissKey('a', 'c')].sort());
+  assert.deepEqual(Array.from(loaded ?? []).sort(), [dismissKey('a', 'b'), dismissKey('a', 'c')].sort());
   assert.deepEqual(Array.from(parseDismissed('not json')), []);
   assert.deepEqual(Array.from(parseDismissed('{"a":1}')), []);
   assert.deepEqual(Array.from(parseDismissed(JSON.stringify([1, 'x']))), ['x']);
@@ -31,4 +31,17 @@ test('dismissedKeysFor finds only the pairs that involve a memo, in either direc
   const set = new Set([dismissKey('a', 'b'), dismissKey('c', 'a'), dismissKey('b', 'c')]);
   assert.deepEqual(dismissedKeysFor(set, 'a').sort(), [dismissKey('a', 'b'), dismissKey('a', 'c')].sort());
   assert.deepEqual(dismissedKeysFor(set, 'z'), []);
+});
+
+test('a failed read is not mistaken for an empty list, and a failed write is reported', async () => {
+  const failing = {
+    getItem: async () => {
+      throw new Error('read');
+    },
+    setItem: async () => {
+      throw new Error('write');
+    },
+  } as never;
+  assert.equal(await loadDismissed(failing), undefined);
+  assert.equal(await saveDismissed(new Set([dismissKey('a', 'b')]), failing), false);
 });
