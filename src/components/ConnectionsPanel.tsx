@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { connectionId } from '../data/gardenModel';
 import type { Seed, SeedConnection } from '../domain/types';
 import { theme } from '../styles/theme';
 import { helpTexts } from '../utils/helpTexts';
 import { buildAdjacency, findConnection, suggestLinks } from '../utils/links';
-import { normalizeSearchText, toSeedSnippet } from '../utils/seedText';
+import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { formatRelativeDay } from '../utils/seedUtils';
 import { stageImages } from '../utils/stageImages';
 import { AnimatedPressable } from './AnimatedPressable';
@@ -13,6 +14,8 @@ import { HelpButton } from './HelpButton';
 import { LocalMap, MAP_NEIGHBOR_LIMIT } from './LocalMap';
 import { SectionCard } from './SectionCard';
 import { SeedPickerModal } from './SeedPickerModal';
+import { inputMemory } from '../utils/inputMemory';
+import { showConfirm } from '../utils/confirm';
 
 export type ConnectionsViewMode = 'map' | 'list';
 
@@ -30,6 +33,8 @@ type ConnectionsPanelProps = {
   /** false を返したら保存できていないので、入力欄を閉じない。 */
   onSetNote?: (otherId: string, note: string) => void | Promise<boolean>;
   onAddMemo?: () => void;
+  /** 理由の入力を始めたとき、入力欄と「保存」が見える位置へ送る。 */
+  onNoteInputFocus?: (editor: View) => void;
   /** 練習など、「メモを足す」を出せない場面で隠す。 */
   hideAddMemo?: boolean;
   /** 「今回は見送る」にした候補のペア。候補から外す（手動の検索・接続は妨げない）。 */
@@ -41,6 +46,8 @@ type ConnectionsPanelProps = {
 };
 
 const LIST_PAGE = 20;
+/** 行の中身がずれた直後に、同じ場所をもう一度押しても「外す」にしない時間。 */
+const REPEAT_TAP_GUARD_MS = 700;
 
 /** 今回つないだ相手を先に、旧データ（日時なし）は後ろに。 */
 const orderNeighbors = (neighbors: Seed[], center: Seed, connections: SeedConnection[]): Seed[] =>
@@ -66,12 +73,17 @@ export function ConnectionsPanel({
   onDismissSuggestion,
   onRestoreDismissed,
   dismissedCount = 0,
+  onNoteInputFocus,
 }: ConnectionsPanelProps) {
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [selectedId, setSelectedId] = React.useState<string | undefined>();
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   const [noteEditing, setNoteEditing] = React.useState<string | undefined>();
   const [noteText, setNoteText] = React.useState('');
+  const noteEditorRef = React.useRef<View>(null);
+  /** 書きかけの理由は、別の相手の入力欄を開いたり画面を移ったりしても消さない。 */
+  // 理由は二つのメモの組に付くので、どちら側から開いても同じ書きかけを使う。
+  const noteKey = (otherId: string) => `note:${connectionId(center.id, otherId)}`;
   const [listQuery, setListQuery] = React.useState('');
   const [listLimit, setListLimit] = React.useState(LIST_PAGE);
   const [suggestionsOpen, setSuggestionsOpen] = React.useState(false);
@@ -100,7 +112,7 @@ export function ConnectionsPanel({
 
   const filteredList = React.useMemo(() => {
     const q = normalizeSearchText(listQuery.trim());
-    return q ? neighbors.filter((seed) => normalizeSearchText(`${seed.title ?? ''} ${seed.body} ${seed.tags.join(' ')}`).includes(q)) : neighbors;
+    return q ? neighbors.filter((seed) => searchableText(seed).includes(q)) : neighbors;
   }, [neighbors, listQuery]);
 
   const toggleExpanded = (id: string) =>
@@ -113,7 +125,36 @@ export function ConnectionsPanel({
 
   const startNote = (otherId: string) => {
     setNoteEditing(otherId);
-    setNoteText(findConnection(connections, center.id, otherId)?.note ?? '');
+    setNoteText(inputMemory.get(noteKey(otherId)) ?? findConnection(connections, center.id, otherId)?.note ?? '');
+  };
+
+  const layoutShiftedAt = React.useRef(0);
+  const markLayoutShift = () => {
+    layoutShiftedAt.current = Date.now();
+  };
+  const justShifted = () => Date.now() - layoutShiftedAt.current < REPEAT_TAP_GUARD_MS;
+  /** 候補は押すと次の候補が同じ場所へ来るので、続けて押しても一つだけにする。 */
+  const chooseSuggestion = (action: () => void) => {
+    if (justShifted()) return;
+    markLayoutShift();
+    action();
+  };
+
+  /** 理由を書いたつながりは、外すと理由も消えるので確かめる。 */
+  const unlink = (otherId: string) => {
+    if (!onUnlink) return;
+    const run = () => {
+      markLayoutShift();
+      onUnlink(otherId);
+    };
+    if (!findConnection(connections, center.id, otherId)?.note) {
+      run();
+      return;
+    }
+    showConfirm('つながりを外しますか？', '書いた「つながる理由」も消えます。メモは両方残ります。', [
+      { text: 'キャンセル', style: 'cancel' },
+      { text: '外す', style: 'destructive', onPress: run },
+    ]);
   };
 
   const renderNeighbor = (seed: Seed, withFullText: boolean) => {
@@ -137,10 +178,14 @@ export function ConnectionsPanel({
         {connection?.note && noteEditing !== seed.id ? <Text style={styles.note}>つながる理由: {connection.note}</Text> : null}
 
         {onSetNote && noteEditing === seed.id ? (
-          <View style={styles.noteEditor}>
+          <View ref={noteEditorRef} style={styles.noteEditor}>
             <TextInput
+              onFocus={() => noteEditorRef.current && onNoteInputFocus?.(noteEditorRef.current)}
               value={noteText}
-              onChangeText={setNoteText}
+              onChangeText={(text) => {
+                inputMemory.set(noteKey(seed.id), text);
+                setNoteText(text);
+              }}
               style={styles.noteInput}
               multiline
               placeholder="共通点でも、違いや疑問でも。空でもかまいません。"
@@ -153,11 +198,21 @@ export function ConnectionsPanel({
                 primary
                 onPress={() => {
                   void Promise.resolve(onSetNote(seed.id, noteText)).then((ok) => {
-                    if (ok !== false) setNoteEditing((current) => (current === seed.id ? undefined : current));
+                    if (ok === false) return;
+                    markLayoutShift();
+                    inputMemory.delete(noteKey(seed.id));
+                    setNoteEditing((current) => (current === seed.id ? undefined : current));
                   });
                 }}
               />
-              <SmallButton label="やめる" onPress={() => setNoteEditing(undefined)} />
+              <SmallButton
+                label="やめる"
+                onPress={() => {
+                  markLayoutShift();
+                  inputMemory.delete(noteKey(seed.id));
+                  setNoteEditing(undefined);
+                }}
+              />
             </View>
           </View>
         ) : null}
@@ -166,7 +221,9 @@ export function ConnectionsPanel({
           <SmallButton label="このメモを開く" primary onPress={() => onOpenSeed(seed.id)} accessibilityLabel={`このメモを開く。${toSeedSnippet(seed, 20)}`} />
           {withFullText ? <SmallButton label={isExpanded ? '閉じる' : '全文'} onPress={() => toggleExpanded(seed.id)} accessibilityLabel={`${isExpanded ? '短くする' : '全文を読む'}。${toSeedSnippet(seed, 20)}`} /> : null}
           {onSetNote && <SmallButton label={connection?.note ? '理由を直す' : '理由を書く'} onPress={() => startNote(seed.id)} accessibilityLabel={`つながる理由を書く。${toSeedSnippet(seed, 20)}`} />}
-          {onUnlink && <SmallButton label="つながりを外す" onPress={() => onUnlink(seed.id)} accessibilityLabel={`つながりを外す。メモは両方残ります。${toSeedSnippet(seed, 20)}`} />}
+          {onUnlink && <SmallButton label="つながりを外す" onPress={() => {
+            if (!justShifted()) unlink(seed.id);
+          }} accessibilityLabel={`つながりを外す。メモは両方残ります。${toSeedSnippet(seed, 20)}`} />}
         </View>
       </View>
     );
@@ -324,7 +381,7 @@ export function ConnectionsPanel({
               </View>
               <View style={styles.suggestionActions}>
                 <AnimatedPressable
-                  onPress={() => onLink(item.id)}
+                  onPress={() => chooseSuggestion(() => onLink(item.id))}
                   style={styles.linkChip}
                   haptic="light"
                   accessibilityRole="button"
@@ -334,7 +391,7 @@ export function ConnectionsPanel({
                 </AnimatedPressable>
                 {onDismissSuggestion ? (
                   <AnimatedPressable
-                    onPress={() => onDismissSuggestion(item.id)}
+                    onPress={() => chooseSuggestion(() => onDismissSuggestion(item.id))}
                     style={styles.skipChip}
                     haptic="light"
                     accessibilityRole="button"
@@ -366,7 +423,7 @@ export function ConnectionsPanel({
         visible={pickerOpen}
         candidates={candidates}
         linkedIds={neighborIds}
-        onToggle={(otherId) => (neighborIds.has(otherId) ? onUnlink?.(otherId) : onLink(otherId))}
+        onToggle={(otherId) => (neighborIds.has(otherId) ? unlink(otherId) : onLink(otherId))}
         onClose={() => setPickerOpen(false)}
       />}
     </SectionCard>
@@ -399,7 +456,7 @@ function SmallButton({
 
 const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  title: { fontSize: 17, fontWeight: '700', fontFamily: theme.fonts.serif, color: theme.colors.text },
+  title: { flexShrink: 1, fontSize: 17, fontWeight: '700', fontFamily: theme.fonts.serif, color: theme.colors.text },
   suggestionToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   closePreview: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40, paddingHorizontal: 12, borderRadius: theme.radius.full, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface },
   closePreviewText: { fontSize: 13, fontWeight: '600', color: theme.colors.textMuted },

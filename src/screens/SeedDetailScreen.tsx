@@ -33,9 +33,17 @@ import { helpTexts } from '../utils/helpTexts';
 import { createId } from '../utils/ids';
 import { toSeedSnippet } from '../utils/seedText';
 import { useKeyboardHeight } from '../utils/useKeyboardHeight';
+import { useShowInput } from '../utils/useShowInput';
 import { formatDate, formatRelativeDay, parseTags } from '../utils/seedUtils';
 
 const KEYBOARD_SETTLE_MS = 350;
+
+/** 下書きを書いた結果。discarded は全データ削除の途中で、残らない。 */
+export type DraftFlushOutcome = 'saved' | 'failed' | 'discarded';
+const DRAFT_NOT_SAVED_MESSAGES = {
+  failed: '下書きをまだ端末に保存できていません。アプリを閉じないでください。',
+  discarded: '削除が途中のため、この下書きは保存されません。',
+} as const;
 const KEYBOARD_SCROLL_MARGIN = 12;
 
 type SeedDetailScreenProps = {
@@ -58,7 +66,7 @@ type SeedDetailScreenProps = {
   editDraft?: Draft;
   onEditDraftChange: (draft: Draft | null, draftId: string) => void;
   /** 下書きを書き込む。端末に保存できなければ false。 */
-  onFlushDrafts: () => Promise<boolean>;
+  onFlushDrafts: () => Promise<DraftFlushOutcome>;
   onNotify: (message: string) => void;
   /** 保存の確定を待って true。失敗・衝突時は false（入力は残す）。 */
   onSave: (seedId: string, payload: SeedUpdateInput, expectedUpdatedAt: string, draftId: string) => Promise<boolean>;
@@ -99,13 +107,16 @@ const toDraft = (seed: Seed): DraftState => ({
   importance: seed.importance,
 });
 
+/** カテゴリ欄を触っていなければ保存済みのまま。以前の版で読点ごと1件にしたカテゴリを、開いただけで分けない。 */
+const draftTags = (draft: DraftState, seed: Seed): string[] => (draft.tags === seed.tags.join(', ') ? seed.tags : parseTags(draft.tags));
+
 // 保存済みの内容と見比べて、まだ保存していない変更があるかを返す（書式の違い、例えばカテゴリの区切り方は無視する）。
 const hasUnsavedChanges = (draft: DraftState, seed: Seed): boolean =>
   draft.body.trim() !== seed.body ||
   (draft.title.trim() || undefined) !== seed.title ||
   draft.mood !== seed.mood ||
   draft.importance !== seed.importance ||
-  parseTags(draft.tags).join('\n') !== seed.tags.join('\n');
+  draftTags(draft, seed).join('\n') !== seed.tags.join('\n');
 
 const draftFromStored = (stored: Draft, seed: Seed): DraftState => ({
   title: stored.title ?? seed.title ?? '',
@@ -154,6 +165,8 @@ export function SeedDetailScreen({
   const keyboardHeight = useKeyboardHeight();
   const scrollRef = React.useRef<ScrollView>(null);
   const growthCardY = React.useRef(0);
+  const { onScroll, showInput } = useShowInput(scrollRef);
+  const tagFieldRef = React.useRef<View>(null);
   // キーボードが出きってから、入力欄を画面の上の方へ送る。
   const showGrowthInput = (offsetInCard: number) => {
     setTimeout(() => scrollRef.current?.scrollTo({ y: growthCardY.current + offsetInCard - KEYBOARD_SCROLL_MARGIN, animated: true }), KEYBOARD_SETTLE_MS);
@@ -220,7 +233,7 @@ export function SeedDetailScreen({
   const closeEditor = () => {
     retainedRef.current = unsaved;
     if (unsaved) {
-      void onFlushDrafts().then((ok) => onNotify(ok ? '編集中の内容は下書きとして残しました。' : '下書きをまだ端末に保存できていません。アプリを閉じないでください。'));
+      void onFlushDrafts().then((outcome) => onNotify(outcome === 'saved' ? '編集中の内容は下書きとして残しました。' : DRAFT_NOT_SAVED_MESSAGES[outcome]));
     }
     setEditing(false);
   };
@@ -230,7 +243,7 @@ export function SeedDetailScreen({
     body: draft.body,
     mood: draft.mood,
     importance: draft.importance,
-    tags: parseTags(draft.tags),
+    tags: draftTags(draft, seed),
   });
 
   const save = async (): Promise<boolean> => {
@@ -276,8 +289,8 @@ export function SeedDetailScreen({
   const handleBack = () => {
     if (editing && unsaved) {
       Keyboard.dismiss();
-      void onFlushDrafts().then((ok) =>
-        onNotify(ok ? '編集中の内容は下書きとして残しました。開くと続きから編集できます。' : '下書きをまだ端末に保存できていません。アプリを閉じないでください。'),
+      void onFlushDrafts().then((outcome) =>
+        onNotify(outcome === 'saved' ? '編集中の内容は下書きとして残しました。開くと続きから編集できます。' : DRAFT_NOT_SAVED_MESSAGES[outcome]),
       );
     }
     onBack();
@@ -298,6 +311,8 @@ export function SeedDetailScreen({
         ref={scrollRef}
         // 画面の下の方の入力欄（理由など）も、キーボードに隠れない位置へ自動で送る（iOS）。
         automaticallyAdjustKeyboardInsets
+        onScroll={onScroll}
+        scrollEventThrottle={32}
         contentContainerStyle={contentStyle}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -442,9 +457,10 @@ export function SeedDetailScreen({
                       onChange={(importance) => editDraftFields({ importance: importance ?? 3 })}
                     />
                     <Text style={styles.stateHint}>大切なほど、「今日の種」に選ばれやすくなります。</Text>
-                    <View style={styles.fieldWrap}>
+                    <View ref={tagFieldRef} style={styles.fieldWrap}>
                       <Text style={styles.label}>カテゴリ（任意）</Text>
                       <TextInput
+                        onFocus={() => tagFieldRef.current && showInput(tagFieldRef.current)}
                         value={draft.tags}
                         onChangeText={(tags) => editDraftFields({ tags })}
                         editable={!saving}
@@ -505,6 +521,7 @@ export function SeedDetailScreen({
             onUnlink={(otherId) => onUnlinkSeeds(seed.id, otherId)}
             onSetNote={(otherId, note) => onSetConnectionNote(seed.id, otherId, note)}
             onAddMemo={() => onAddMemo(seed.id)}
+            onNoteInputFocus={showInput}
             dismissed={dismissedSuggestions}
             dismissedCount={dismissedCount}
             onDismissSuggestion={(otherId) => onDismissSuggestion(seed.id, otherId)}
@@ -571,18 +588,23 @@ export function SeedDetailScreen({
 
                 <Text style={styles.sectionTitle}>ヒントを作る</Text>
                 <Text style={styles.hintText}>このメモから、問いや小さな行動の案を端末の中で作ります。使うかどうかは自由です。</Text>
-                <View style={styles.rowWrap}>
-                  {TRANSFORM_TYPES.map((type) => (
-                    <IOSChip
-                      key={type}
-                      label={transformLabels[type]}
-                      onPress={() => {
-                        triggerLightFeedback();
-                        onCreateTransform(seed.id, type);
-                      }}
-                    />
-                  ))}
-                </View>
+                {editing || retainedRef.current ? (
+                  // ヒントの追加はメモを更新するため、編集中や編集の下書きがある間に押すと自分の保存が競合してしまう。
+                  <Text style={styles.hintText}>本文の編集を保存するか、下書きを破棄すると、ヒントを作れます。</Text>
+                ) : (
+                  <View style={styles.rowWrap}>
+                    {TRANSFORM_TYPES.map((type) => (
+                      <IOSChip
+                        key={type}
+                        label={transformLabels[type]}
+                        onPress={() => {
+                          triggerLightFeedback();
+                          onCreateTransform(seed.id, type);
+                        }}
+                      />
+                    ))}
+                  </View>
+                )}
                 {transformOutputs
                   .slice()
                   .reverse()
@@ -690,7 +712,7 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surfaceMuted,
     overflow: 'hidden',
   },
-  memoFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  memoFooter: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   info: { gap: 6 },
   archiveButton: {
     flexDirection: 'row',
@@ -753,7 +775,7 @@ const styles = StyleSheet.create({
   },
   stateHint: { marginTop: -8, fontSize: 13, color: theme.colors.textSoft },
   toggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
-  toggleText: { color: theme.colors.primary, fontSize: 14, fontWeight: '600' },
+  toggleText: { flexShrink: 1, color: theme.colors.primary, fontSize: 14, fontWeight: '600' },
   fieldWrap: { marginTop: 6, gap: 8 },
   label: { fontSize: 14, color: theme.colors.textMuted },
   input: {
