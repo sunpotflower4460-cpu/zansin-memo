@@ -36,6 +36,8 @@ const styles = StyleSheet.create({
     minWidth: 44,
     minHeight: 44,
     justifyContent: 'center',
+    // 数字だけの短いチップでも、文字を丸の中央に置く。
+    alignItems: 'center',
   },
   chipPressed: {
     backgroundColor: theme.colors.chipPressed,

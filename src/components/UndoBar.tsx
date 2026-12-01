@@ -1,7 +1,8 @@
 import * as React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { theme } from '../styles/theme';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
 import { AnimatedPressable } from './AnimatedPressable';
 import { TAB_BAR_CONTENT_HEIGHT, tabBarBottomPadding } from './AppTabBar';
 
@@ -23,14 +24,20 @@ export function UndoBar({ message, actionLabel, durationMs = 12000, aboveTabBar 
     return () => clearTimeout(timer);
   }, [durationMs, onDismiss]);
 
+  // VoiceOver利用者にも、保存と巻き戻しの失敗が伝わるようにする。
+  React.useEffect(() => {
+    // AndroidはliveRegionが読み上げるので、二重にしない。
+    if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+  }, [message]);
+
   return (
     <View
       style={[styles.bar, { bottom: aboveTabBar ? TAB_BAR_CONTENT_HEIGHT + tabBarBottomPadding(insets.bottom) + 12 : Math.max(insets.bottom, 12) + 8 }]}
       accessibilityLiveRegion="polite"
     >
-      <Text style={styles.message}>{message}</Text>
+      <Text style={styles.message} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>{message}</Text>
       <AnimatedPressable onPress={onAction} style={styles.button} haptic="light" accessibilityRole="button" accessibilityLabel={actionLabel}>
-        <Text style={styles.buttonText}>{actionLabel}</Text>
+        <Text style={styles.buttonText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>{actionLabel}</Text>
       </AnimatedPressable>
     </View>
   );

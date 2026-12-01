@@ -22,6 +22,7 @@ import { formatRelativeDay } from '../utils/seedUtils';
 import { growthStateHints } from '../utils/displayLabels';
 import { GROWTH_STATE_OPTIONS } from '../domain/types';
 import { buildGardenLetter } from '../utils/gardenLetter';
+import { toSeedSnippet } from '../utils/seedText';
 
 type HomeScreenProps = {
   seeds: Seed[];
@@ -46,7 +47,9 @@ type HomeScreenProps = {
 
 const RECENT_LIMIT = 3;
 const SNIPPET_LENGTH = 40;
-const toSnippet = (body: string) => (body.length > SNIPPET_LENGTH ? `${body.slice(0, SNIPPET_LENGTH)}…` : body);
+/** 絵の帯は高さが決まっているので、重ねる日付と題字の拡大に上限を置く。 */
+const BANNER_TEXT_SCALE = 1.4;
+const toSnippet = (body: string) => toSeedSnippet({ body }, SNIPPET_LENGTH);
 
 /** ホーム下部の小さな入口。押すと、その中身をすぐ下に開く。 */
 function HomeTile({ title, summary, image, open, onPress }: { title: string; summary: string; image: ImageSourcePropType; open: boolean; onPress: () => void }) {
@@ -103,8 +106,8 @@ export function HomeScreen({
       <View style={styles.banner} accessible accessibilityRole="header" accessibilityLabel={`きざしノート。${dateLabel}`}>
         <Image source={banner} style={styles.bannerImage} resizeMode="cover" accessibilityIgnoresInvertColors />
         <View style={styles.bannerText}>
-          <Text style={styles.todayMeta}>{dateLabel}</Text>
-          <Text style={styles.heading}>きざしノート</Text>
+          <Text style={styles.todayMeta} maxFontSizeMultiplier={BANNER_TEXT_SCALE}>{dateLabel}</Text>
+          <Text style={styles.heading} maxFontSizeMultiplier={BANNER_TEXT_SCALE}>きざしノート</Text>
         </View>
       </View>
       {onComparePlus && (
@@ -453,6 +456,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 1,
   },
   todayMeta: {
     fontSize: 13,
@@ -468,6 +472,7 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
   },
   cardTitle: {
+    flexShrink: 1,
     fontSize: theme.typography.sectionTitle,
     fontWeight: '700',
     fontFamily: theme.fonts.serif,
@@ -543,7 +548,7 @@ const styles = StyleSheet.create({
   },
   promiseText: { flex: 1, fontSize: 15, lineHeight: 24, color: theme.colors.textMuted },
   promiseNote: { fontSize: 13, color: theme.colors.textSoft, textAlign: 'center' },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  sectionHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   listStage: { width: 40, height: 40 },
   listText: { flex: 1, gap: 4 },
   tiles: { flexDirection: 'row', gap: theme.spacing.sm },
@@ -562,6 +567,7 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   settingsLabelWrap: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
