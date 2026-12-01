@@ -21,6 +21,8 @@ Plus の追加開発を取り込んだ後の再確認です。作業した Mac �
 
 シミュレータへの自動入力で、芽の入力欄をタップした直後に打った1文字目がカーソルの後ろに残ることが1回ありました。入力欄にカーソルがある状態の再試行では起きていません。実機の日本語入力で確認してください。
 
+2026年12月1日に、品質修正の #61〜#65 を `main` へ取り込みました。上の表のアーカイブとシミュレータの確認は、取り込み前のコードの結果です。配布ビルドは取り込み後のコードから作り直して確認します。
+
 ## 2026年11月28日に確認した項目（`fdf4b40` 起点）
 
 以下は当時のコードでの結果です。実機試験と文字拡大は11月30日には再実行していません。
@@ -49,7 +51,7 @@ Plus の追加開発を取り込んだ後の再確認です。作業した Mac �
 
 ## 配布・公開前に確認する項目
 
-- **公開用のサポート連絡先。** [サポートページ](support.md) の連絡先欄に、公開してよいメールアドレスなどを記載します。Apple はサポートURLの先に実際の連絡先を求めます。 [App Store Connect のサポートURL要件](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
+- **サポート連絡先の受信確認。** [サポートページ](support.md) に公開用のメールアドレスを記載しました（2026年12月1日）。そのアドレスで受信できることを確認します。 [App Store Connect のサポートURL要件](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
 - **`main` への反映。** サポートページ、ポリシーの更新、画像を `main` に反映し、`npm run check:store -- --online` がすべて合格することを確認します。
 - **Apple と Expo のアカウント作業。** Apple Developer の配布チーム、App Store Connect のアプリレコード、審査連絡先、配信先、年齢制限の回答、配信地域に応じた申告（EU の事業者情報など）を確定します。この環境には Apple Distribution の署名 ID がなく（Apple Development の ID のみ）、Expo も未ログインです。配布用の署名済みビルド、Apple での処理、TestFlight、審査提出の各結果を確認します。 [App Store Connect の手順](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-workflow)
 - **配布版での確認。** TestFlight の同じビルドで日本語入力、VoiceOver の読み上げ、各画面の文字拡大と動きの低減、機内モードでの一周を確認します。初見の利用者による観察結果も [公開判定](core-growth-verification.md#8-公開判定チェックリスト計画-10) に記録します。

@@ -21,7 +21,7 @@
 | プライバシーポリシーURL | https://github.com/sunpotflower4460-cpu/zansin-memo/blob/main/docs/privacy-policy.md |
 | 著作権 | 2026 Yoshirou Ueki |
 
-**提出前に必要:** [サポートページ](support.md)の連絡先は未記入です。Apple はサポートURLの先に、利用者が実際に連絡できる情報（住所・メールアドレス・電話番号など）を求めます。公開してよい連絡先を `<!-- contact:start -->` と `<!-- contact:end -->` の間に記載し、`main` へ反映してからサポートURLを開いて確認します。 [App Store Connect の入力項目](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
+[サポートページ](support.md)には、公開用の連絡先（メールアドレス）を記載しています。Apple はサポートURLの先に、利用者が実際に連絡できる情報を求めます。提出前に、サポートURLが開けることと、そのアドレスで受信できることを確認します。 [App Store Connect の入力項目](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information)
 
 審査連絡先、配信国・地域、配信開始方法はアカウント担当者が確定します。
 

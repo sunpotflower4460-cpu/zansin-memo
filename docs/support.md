@@ -5,7 +5,7 @@
 不具合、ご意見、機能のご要望は、次の連絡先へお寄せください。
 
 <!-- contact:start -->
-**連絡先: 未記入（公開前に、利用者が連絡できるメールアドレスなどを記載する）**
+**メール:** foresinfarm@outlook.jp
 <!-- contact:end -->
 
 GitHub アカウントをお持ちの場合は、[GitHub Issues](https://github.com/sunpotflower4460-cpu/zansin-memo/issues) にも投稿できます。投稿は公開されるため、メモの本文、書き出したファイル、個人の連絡先は添付しないでください。
