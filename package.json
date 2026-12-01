@@ -9,6 +9,7 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "check": "npm run typecheck && npm run lint && npm run test",
+    "check:store": "node scripts/check-store-readiness.mjs",
     "build:ios": "npx --yes eas-cli@27.11.0 build --platform ios --profile production",
     "submit:ios": "npx --yes eas-cli@27.11.0 submit --platform ios --profile production",
     "test": "node --import tsx --test src/**/*.test.ts",

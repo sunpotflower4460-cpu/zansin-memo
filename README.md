@@ -149,6 +149,7 @@ npm run ios
 |---|---|
 | `npm install` | 依存パッケージのインストール |
 | `npm run typecheck` | TypeScriptの型チェック |
+| `npm run check:store` | App Store 提出前の文面・画像・URL・連絡先の確認（`-- --online` でURLの応答も確認） |
 | `npm run start` | Expo DevServer起動 |
 | `npm run ios` | iOSシミュレータ起動 |
 

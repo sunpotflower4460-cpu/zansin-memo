@@ -1,6 +1,6 @@
 # プライバシーポリシー（Kizashi Notes / きざしノート）
 
-最終更新日 2026-11-28
+最終更新日 2026-11-30
 
 Kizashi Notes（以下「本アプリ」）は、ユーザーが書いたメモ（種）を端末内に保存するアプリです。アプリから開発者にメモや個人情報が送信されることはありません。
 
@@ -17,7 +17,8 @@ Kizashi Notes（以下「本アプリ」）は、ユーザーが書いたメモ�
 - AI/API への送信は行いません。
 - 広告配信のための外部送信は行いません。
 - 書き出しを選ぶと、端末の共有シートが開きます。保存先・送信先（ファイルアプリ、AirDrop、メールなど）はユーザーが選択します。JSON には削除済みのメモや下書きも含まれます。
-- 「プライバシーポリシー」「サポート」を開くと、端末のブラウザで GitHub の公開ページが開きます。問い合わせを投稿した場合は、その情報が GitHub 上で扱われます。
+- 「プライバシーポリシー」「サポート・お問い合わせ」を開くと、端末のブラウザで GitHub の公開ページが開きます。GitHub Issues に問い合わせを投稿した場合は、その情報が GitHub 上で扱われます。
+- 利用者が自分で問い合わせを送った場合、受け取った連絡先と内容は、回答と不具合の調査に使います。
 
 ## 4. データの削除
 - 種を削除すると「最近削除した種」に移り、アプリで保持される間はそこから復元できます。
@@ -31,11 +32,11 @@ Kizashi Notes（以下「本アプリ」）は、ユーザーが書いたメモ�
 - 内容を変更する場合は、このページの最終更新日を更新してお知らせします。
 
 ## 7. お問い合わせ
-- [Kizashi Notes のサポート（GitHub Issues）](https://github.com/sunpotflower4460-cpu/zansin-memo/issues)
-- 問い合わせを投稿するには GitHub アカウントが必要です。投稿は公開されるため、メモの本文、書き出したファイル、個人の連絡先は添付せず、アプリのバージョンと再現手順を記載してください。
+- 連絡先は [Kizashi Notes のサポートページ](support.md) に掲載します。
+- GitHub Issues への投稿には GitHub アカウントが必要です。投稿は公開されるため、メモの本文、書き出したファイル、個人の連絡先は添付せず、アプリのバージョンと再現手順を記載してください。
 
 ---
 
 ## Privacy Policy (English summary)
 
-Kizashi Notes saves notes, connections and drafts on your device. The app does not send them to the developer. It has no accounts, analytics, advertising or tracking. Exports are shared only to destinations you choose. Delete all data removes your notes, drafts, recovery copies and temporary export files from the app. You manage files you exported to another location. [Kizashi Notes support](https://github.com/sunpotflower4460-cpu/zansin-memo/issues)
+Kizashi Notes saves notes, connections and drafts on your device. The app does not send them to the developer. It has no accounts, analytics, advertising or tracking. Exports are shared only to destinations you choose. Delete all data removes your notes, drafts, recovery copies and temporary export files from the app. You manage files you exported to another location. If you contact us, we use what you send only to reply and to investigate problems. [Kizashi Notes support](support.md)
