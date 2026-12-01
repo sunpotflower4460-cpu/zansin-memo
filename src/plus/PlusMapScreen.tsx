@@ -10,6 +10,7 @@ import type { Seed, SeedConnection } from '../domain/types';
 import { pairIsBlocked } from '../domain/plus/proposals';
 import { createId } from '../utils/ids';
 import { buildMatchExcerpt, normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 import { PlusMapOverview } from './PlusMapOverview';
 import { PlusMapPlot } from './PlusMapPlot';
 import { Actions, focusControl, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
@@ -250,7 +251,7 @@ export function PlusMapScreen({ store, commit, initialGroups, onOpenSeed, canArr
     setNotice('');
     try {
       const result = await commit(saveMapView(operation.id, { ...draft, updatedAt: operation.at }));
-      if (!result.ok) { setNotice(result.detail ?? '見方を保存できませんでした。もう一度試せます。'); return; }
+      if (!result.ok) { setNotice(failureText(result, '見方を保存できませんでした。もう一度試せます。')); return; }
       setView((before) => before.id === draft.id && before.revision === draft.revision
         ? { ...before, positions: before.positions === view.positions ? positions : before.positions, revision: draft.revision + 1, name: draft.name, updatedAt: operation.at }
         : before);

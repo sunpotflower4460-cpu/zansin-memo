@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { GardenV3Writer } from '../data/gardenV3Writer';
 import { buildPlusJsonExport, buildPlusTextExport } from '../utils/plusExport';
 import { showConfirm } from '../utils/confirm';
+import { failureText } from '../utils/failureText';
 import { clearPreviewProposalCache } from './PlusAiScreen';
 import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import { clearWorkFileCache, makeGardenFile } from './workFiles';
@@ -40,7 +41,7 @@ export function PlusDataScreen({ writer, onBack, onReset, comparison }: {
       clearPreviewProposalCache();
       const result = writer.getStatus().deleting ? await writer.retryDeleteAll() : await writer.deleteAll();
       if (result.ok) onReset();
-      else setNotice(result.detail ?? '削除の完了を確認できませんでした');
+      else setNotice(failureText(result, '削除の完了を確認できませんでした'));
     } finally { lock.current = false; setBusy(false); }
   }
 

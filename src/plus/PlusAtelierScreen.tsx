@@ -12,6 +12,7 @@ import { ideaExcerpt } from '../domain/plus/ideaDraw';
 import { textDigest } from '../domain/plus/sources';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 import { Actions, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import type { CraftStart } from './StudioCraftBench';
@@ -111,7 +112,8 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
   const currentDraft = () => writer.getSnapshot().atelierDrafts.find((entry) => entry.projectId === ids.projectId && entry.branchId === ids.branchId);
   const buffer = useBufferedText(draft.text, draft.editRevision, async (text, expected, operationId) => {
     const result = await writer.run(saveAtelierText({ ...ids, expected }, text, operationId, now()));
-    return result.ok ? { revision: currentDraft()?.editRevision ?? expected } : { error: result.detail ?? '下書きを保存できませんでした。入力は残っています。' };
+    return result.ok ? { revision: currentDraft()?.editRevision ?? expected }
+      : { error: failureText(result, '下書きを保存できませんでした。入力は残っています。'), rejected: result.reason === 'rejected' };
   });
   const keyword = normalizeSearchText(search.trim());
   const visible = store.seeds.filter((seed) => !seed.deletedAt && (!keyword || searchableText(seed).includes(keyword)));
@@ -136,7 +138,7 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
       const current = currentDraft();
       if (!current) return;
       const result = await writer.run(build({ ...ids, expected: current.editRevision }));
-      if (result.ok) after?.(); else setNotice(result.detail ?? '保存できませんでした。もう一度試せます。');
+      if (result.ok) after?.(); else setNotice(failureText(result, '保存できませんでした。もう一度試せます。'));
     });
   }
   function commitAdvanced(build: BuildDraftCommand, after?: () => void) {
@@ -194,7 +196,7 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
         if (!id) return undefined;
         const result = await writer.run(requirePlusAccess(appendAtelierIdea(deck.target, { id, idea, baseTextDigest: deck.baseTextDigest, at: now() }),
           () => canUseAdvanced() && canUseAI()));
-        if (!result.ok) return result.detail ?? '案を保存できませんでした。もう一度試せます。';
+        if (!result.ok) return failureText(result, '案を保存できませんでした。もう一度試せます。');
         setDeckOpen(false); setNotice('下書きの末尾に案を加えました');
         return undefined;
       }} />;

@@ -10,6 +10,7 @@ import { indexMap } from '../domain/plus/map';
 import { readSource, textDigest, validTextRange } from '../domain/plus/sources';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
+import { failureText } from '../utils/failureText';
 import { PlusInput, buttonSelectionProps } from './PlusUI';
 import { StudioCraftEvidence } from './StudioCraftSources';
 import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow, StudioCraftMark } from './StudioCraftVisuals';
@@ -115,7 +116,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
       const { args } = attempt.current;
       const saved = await writer.run(requirePlusAccess(adoptCraft(args), () => canUse() && (!toWork || canCompose()) &&
         (candidate.generator !== 'on_device' || canUseAI())));
-      if (!saved.ok) { setNotice(saved.detail ?? '保存できませんでした。この案のまま再試行できます。'); return; }
+      if (!saved.ok) { setNotice(failureText(saved, '保存できませんでした。この案のまま再試行できます。')); return; }
       if (toWork) {
         const revision = writer.getSnapshot().atelierRevisions.find((entry) => entry.id === `${args.id}:version`);
         if (revision) onWork(args.target.projectId, revision);
