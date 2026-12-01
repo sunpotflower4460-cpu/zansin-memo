@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AnimatedPressable } from '../components/AnimatedPressable';
 import { PrimaryButton } from '../components/PrimaryButton';
@@ -9,6 +9,7 @@ import { SeedPickerModal } from '../components/SeedPickerModal';
 import type { Draft, Seed, SeedConnection } from '../domain/types';
 import type { MaterialRef } from '../domain/gardenCommands';
 import { theme } from '../styles/theme';
+import { FIXED_BAR_TEXT_SCALE } from '../styles/textScale';
 import { createId } from '../utils/ids';
 import { buildAdjacency } from '../utils/links';
 import { isLongText, toSeedSnippet } from '../utils/seedText';
@@ -52,6 +53,16 @@ type SynthesisScreenProps = {
   exampleStatement?: string;
 };
 
+/** キーボード表示中に、入力欄の上に残しておく高さ（戻る・メモの一行）。 */
+const COMPACT_CONTEXT_HEIGHT = 96;
+const COMPACT_INPUT_MAX_HEIGHT = 120;
+const COMPACT_INPUT_MAX_SCALE = 1.8;
+const COMPACT_INPUT_MIN_HEIGHT = 88;
+/** 入力欄の上下に残す余白。 */
+const INPUT_GAP = 8;
+/** 保存に失敗したあと、キーボードが閉じて高さが落ち着くまで待つ時間。 */
+const ERROR_SETTLE_MS = 350;
+
 type Pick = { seedId: string; part: 'body' | 'synthesis' };
 const pickKey = (pick: Pick) => `${pick.seedId}\u0000${pick.part}`;
 
@@ -75,7 +86,52 @@ export function SynthesisScreen({
   exampleStatement,
 }: SynthesisScreenProps) {
   const insets = useSafeAreaInsets();
-  const compact = useKeyboardHeight() > 0;
+  const keyboardHeight = useKeyboardHeight();
+  const [writing, setWriting] = React.useState(false);
+  // 畳むのは、この画面で書いている間だけ。選ぶ画面の検索欄で畳むと、戻ったときに位置がずれる。
+  const compact = keyboardHeight > 0 && writing;
+  const { fontScale } = useWindowDimensions();
+  const scrollRef = React.useRef<ScrollView>(null);
+  const writingRef = React.useRef(false);
+  const [writeCardY, setWriteCardY] = React.useState(0);
+  const [inputBox, setInputBox] = React.useState({ y: 0, height: 0 });
+  /** スクロールできる範囲の高さ。キーボードが出ると小さくなる。 */
+  const [viewHeight, setViewHeight] = React.useState(0);
+  /** キーボードの開閉で上の部品が畳まれたり戻ったりするので、入力欄が見える場所へ送り直す。 */
+  const showWriteCard = () => {
+    const preferred = Math.max(0, writeCardY - COMPACT_CONTEXT_HEIGHT);
+    const top = writeCardY + inputBox.y;
+    // 小さい画面や大きな文字で欄の下が隠れるときは、欄の上端を超えない範囲でさらに送る。
+    const needed = viewHeight > 0 ? top + inputBox.height + INPUT_GAP - viewHeight : 0;
+    const y = (compact || errorMessage) && inputBox.height > 0 ? Math.max(preferred, Math.min(needed, top - INPUT_GAP)) : preferred;
+    scrollRef.current?.scrollTo({ y, animated: false });
+  };
+  const showWriteCardRef = React.useRef(showWriteCard);
+  showWriteCardRef.current = showWriteCard;
+  // 位置や高さの変化で送り直すのは、画面上のキーボードで畳んでいる間だけ。
+  // 欄の中の位置（問いの行数）では送らない。材料を選んでいる途中で画面が跳ぶため。
+  // 畳んでいないときは、上のメモの「全文を表示」で欄が下がっても追いかけない。
+  const compactCardY = compact ? writeCardY : 0;
+  const compactViewHeight = compact ? viewHeight : 0;
+  const compactInputHeight = compact ? inputBox.height : 0;
+  React.useEffect(() => {
+    // 外部キーボードでは、入力中のまま画面上のキーボードが閉じることもある。
+    if (!writingRef.current) return;
+    const frame = requestAnimationFrame(() => showWriteCardRef.current());
+    return () => cancelAnimationFrame(frame);
+  }, [compact, compactCardY, compactViewHeight, compactInputHeight]);
+  // 保存に失敗すると下の帯が高くなり、小さい画面では書いた内容が隠れる。入力欄が見える場所へ送る。
+  // 入力欄より下の材料まで読み進めているときは、動かさない。
+  const scrollOffset = React.useRef(0);
+  const revealAfterErrorRef = React.useRef(() => {});
+  revealAfterErrorRef.current = () => {
+    if (scrollOffset.current <= writeCardY + inputBox.y) showWriteCard();
+  };
+  React.useEffect(() => {
+    if (!errorMessage) return;
+    const timer = setTimeout(() => revealAfterErrorRef.current(), ERROR_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [errorMessage]);
   const existing = center.synthesis;
   const reviewing = mode === 'review' && Boolean(existing);
 
@@ -85,13 +141,16 @@ export function SynthesisScreen({
     synthesisId: reviewing && existing ? existing.id : (draft?.plannedId ?? createId()),
   });
   // 見直し・芽にし直しは、いまの芽の文から書き始める。下書きがあれば下書きを優先する。
-  const [statement, setStatement] = React.useState(draft?.body ?? (reviewing && existing ? existing.statement : ''));
+  // 文が空の下書き（材料を選んだだけ）は、いまの芽の文を隠さない。
+  const [statement, setStatement] = React.useState(draft?.body || (reviewing && existing ? existing.statement : ''));
   /** 見直しで材料を選び直すか。選び直さなければ、確定済みのスナップショットを保持する。 */
   const [reselect, setReselect] = React.useState(!reviewing || Boolean(draft?.reselect));
   const [picked, setPicked] = React.useState<Pick[]>(() => {
     const fromDraft = draft?.materials?.map((m) => ({ seedId: m.seedId, part: m.sourcePart })) ?? [];
     const fromList = (initialMaterialIds ?? []).filter((id) => id !== center.id).map((id) => ({ seedId: id, part: 'body' as const }));
-    return fromDraft.length > 0 ? fromDraft : fromList;
+    // 下書きがあっても、今回一覧で選んだメモは落とさない。
+    const known = new Set(fromDraft.map((p) => p.seedId));
+    return [...fromDraft, ...fromList.filter((p) => !known.has(p.seedId))];
   });
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -177,6 +236,16 @@ export function SynthesisScreen({
       return next;
     });
 
+  const scaledInputMaxHeight = COMPACT_INPUT_MAX_HEIGHT * Math.min(Math.max(fontScale, 1), COMPACT_INPUT_MAX_SCALE);
+  // 欄そのものが、見えている範囲より高くならないようにする。
+  const compactInputMaxHeight =
+    viewHeight > 0 ? Math.max(COMPACT_INPUT_MIN_HEIGHT, Math.min(scaledInputMaxHeight, viewHeight - INPUT_GAP * 2)) : scaledInputMaxHeight;
+
+  // iOSのVoiceOverは、表示しただけでは読み上げない（AndroidはliveRegionが読み上げる）。
+  React.useEffect(() => {
+    if (errorMessage && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(errorMessage);
+  }, [errorMessage]);
+
   const clash = mode === 'new' && Boolean(existing);
   const question = materials.length > 0 ? 'メモを合わせると、\nどんなことができそう？' : 'どんなことができそう？';
   const canSave = statement.trim().length > 0 && !saving && !clash && unavailable.length === 0;
@@ -198,9 +267,15 @@ export function SynthesisScreen({
   return (
     <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={insets.top}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[styles.content, { paddingBottom: Math.max(140, insets.bottom + 120) }, compact && styles.contentCompact]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        onLayout={(event) => setViewHeight(event.nativeEvent.layout.height)}
+        onScroll={(event) => {
+          scrollOffset.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
       >
         <AnimatedPressable onPress={onBack} style={styles.backButton} haptic="light" accessibilityRole="button" accessibilityLabel="戻る。入力は下書きに残ります">
           <Ionicons name="chevron-back" size={20} color={theme.colors.primary} />
@@ -260,13 +335,28 @@ export function SynthesisScreen({
         ) : null}
 
         {/* ここに書く */}
-        <View style={styles.writeCard}>
+        <View
+          style={styles.writeCard}
+          onLayout={(event) => setWriteCardY(event.nativeEvent.layout.y)}
+        >
           <Text style={styles.sectionTitle}>{question}</Text>
           <TextInput
             value={statement}
             onChangeText={editStatement}
             editable={!saving}
-            style={[styles.input, compact && styles.inputCompact]}
+            onFocus={() => {
+              writingRef.current = true;
+              setWriting(true);
+            }}
+            onBlur={() => {
+              writingRef.current = false;
+              setWriting(false);
+            }}
+            onLayout={(event) => {
+              const { y, height } = event.nativeEvent.layout;
+              setInputBox((current) => (current.y === y && current.height === height ? current : { y, height }));
+            }}
+            style={[styles.input, compact && [styles.inputCompact, { maxHeight: compactInputMaxHeight }]]}
             multiline
             textAlignVertical="top"
             placeholder="ここに書く（例：こうできるかも）"
@@ -367,16 +457,18 @@ export function SynthesisScreen({
           )}
         </SectionCard>
 
-        {errorMessage ? (
-          <Text style={styles.error} accessibilityLiveRegion="assertive">
-            {errorMessage}
-          </Text>
-        ) : null}
       </ScrollView>
 
       <View style={[styles.bottomBar, { paddingBottom: compact ? 8 : Math.max(insets.bottom, 12) }, compact && styles.bottomBarCompact]}>
-        {!statement.trim() && !compact ? <Text style={styles.disabledHint}>一言書くと、保存できます。</Text> : null}
+        {!statement.trim() && !compact ? <Text style={styles.disabledHint} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>一言書くと、保存できます。</Text> : null}
+        {/* 失敗の理由は、押したボタンのそばに出す。画面の中ほどに置くと、見えないまま気づけない。 */}
+        {errorMessage ? (
+          <Text style={styles.error} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE} accessibilityLiveRegion="assertive">
+            {errorMessage}
+          </Text>
+        ) : null}
         <PrimaryButton
+          maxTextScale={FIXED_BAR_TEXT_SCALE}
           label={saving ? '保存しています…' : reviewing ? '書き直した芽を保存' : '芽として保存'}
           disabled={!canSave}
           onPress={() => void save()}
@@ -384,11 +476,11 @@ export function SynthesisScreen({
         />
         {compact ? (
           <AnimatedPressable onPress={() => Keyboard.dismiss()} style={styles.postpone} haptic="light" accessibilityRole="button" accessibilityLabel="キーボードを閉じる">
-            <Text style={styles.postponeText}>キーボードを閉じる</Text>
+            <Text style={styles.postponeText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>キーボードを閉じる</Text>
           </AnimatedPressable>
         ) : (
           <AnimatedPressable onPress={onPostpone} style={styles.postpone} haptic="light" accessibilityRole="button" accessibilityLabel="あとで考える。入力は下書きに残ります">
-            <Text style={styles.postponeText}>あとで考える（下書きに残す）</Text>
+            <Text style={styles.postponeText} maxFontSizeMultiplier={FIXED_BAR_TEXT_SCALE}>あとで考える（下書きに残す）</Text>
           </AnimatedPressable>
         )}
       </View>
@@ -399,7 +491,11 @@ export function SynthesisScreen({
         linkedIds={pickedSeedIds}
         title="参考にするメモを選ぶ"
         caption="選んでも、つながりは増えません。"
-        onToggle={(id) => toggle(id, 'body')}
+        onToggle={(id) => {
+          if (!pickedSeedIds.has(id)) toggle(id, 'body');
+          // 芽の文だけを選んでいる場合も、チェックを外せるようにする。
+          else if (!saving) setPicked((current) => current.filter((p) => p.seedId !== id));
+        }}
         onClose={() => setPickerOpen(false)}
       />
       <SeedPickerModal
@@ -457,13 +553,13 @@ const styles = StyleSheet.create({
   centerText: { fontSize: 16, lineHeight: 25, fontFamily: theme.fonts.serif, color: theme.colors.text },
   contentCompact: { paddingTop: theme.spacing.xs, gap: theme.spacing.xs },
   compactCenter: { fontSize: 13, color: theme.colors.textMuted },
-  inputCompact: { minHeight: 88, maxHeight: 120 },
+  inputCompact: { minHeight: COMPACT_INPUT_MIN_HEIGHT },
   bottomBarCompact: { paddingTop: 8, gap: 0 },
-  centerHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  centerChange: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8 },
+  centerHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
+  centerChange: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 8 },
   writeCard: { gap: theme.spacing.xs, padding: theme.spacing.md, borderRadius: theme.radius.lg, backgroundColor: theme.colors.primarySoft, borderWidth: 2, borderColor: theme.colors.primary },
   note: { fontSize: 13, lineHeight: 19, color: theme.colors.textSoft },
-  sectionTitle: { fontSize: 17, fontWeight: '700', fontFamily: theme.fonts.serif, color: theme.colors.text },
+  sectionTitle: { fontSize: 17, lineHeight: 26, fontWeight: '700', fontFamily: theme.fonts.serif, color: theme.colors.text },
   subLabel: { fontSize: 14, fontWeight: '700', color: theme.colors.textMuted, marginTop: theme.spacing.xs },
   material: { gap: 6, padding: theme.spacing.sm, borderRadius: theme.radius.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.rule },
   materialOn: { borderColor: theme.colors.primary, backgroundColor: theme.colors.primarySoft },

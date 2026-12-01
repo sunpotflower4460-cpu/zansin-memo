@@ -11,6 +11,7 @@ import { AnimatedPressable } from './AnimatedPressable';
 import { growthIcons } from './GrowthBadge';
 import { PrimaryButton } from './PrimaryButton';
 import { SectionCard } from './SectionCard';
+import { inputMemory } from '../utils/inputMemory';
 
 type SynthesisCardProps = {
   seed: Seed;
@@ -79,6 +80,7 @@ export function SynthesisCard({
   const [open, setOpen] = React.useState<Set<string>>(new Set());
   const [blooming, setBlooming] = React.useState(false);
   const [bloomNote, setBloomNote] = React.useState('');
+  const bloomKey = `bloom:${seed.id}`;
   const [bloomSaving, setBloomSaving] = React.useState(false);
   const status = getSynthesisStatus(seed);
   const synthesis = seed.synthesis;
@@ -101,7 +103,10 @@ export function SynthesisCard({
     setBloomSaving(true);
     const ok = await onBloom(bloomNote);
     setBloomSaving(false);
-    if (ok) setBlooming(false);
+    if (ok) {
+      inputMemory.delete(bloomKey);
+      setBlooming(false);
+    }
   };
 
   return (
@@ -176,7 +181,9 @@ export function SynthesisCard({
                 <TextInput
                   value={bloomNote}
                   onChangeText={(text) => {
-                    if (!bloomSaving) setBloomNote(text);
+                    if (bloomSaving) return;
+                    inputMemory.set(bloomKey, text);
+                    setBloomNote(text);
                   }}
                   editable={!bloomSaving}
                   onFocus={() => onBloomInputFocus?.(bloomFormY.current)}
@@ -188,7 +195,16 @@ export function SynthesisCard({
                   accessibilityLabel="咲いたと感じた理由"
                 />
                 <PrimaryButton label={bloomSaving ? '保存しています…' : '花を咲かせる'} disabled={bloomSaving} onPress={() => void bloom()} />
-                <AnimatedPressable onPress={() => setBlooming(false)} style={styles.textButton} haptic="light" accessibilityRole="button" accessibilityLabel="花にするのをやめる">
+                <AnimatedPressable
+                  onPress={() => {
+                    inputMemory.delete(bloomKey);
+                    setBlooming(false);
+                  }}
+                  style={styles.textButton}
+                  haptic="light"
+                  accessibilityRole="button"
+                  accessibilityLabel="花にするのをやめる"
+                >
                   <Text style={styles.textButtonText}>やめる</Text>
                 </AnimatedPressable>
               </View>
@@ -198,7 +214,7 @@ export function SynthesisCard({
                 <PrimaryButton
                   label="花にする"
                   onPress={() => {
-                    setBloomNote(seed.bloom?.note ?? '');
+                    setBloomNote(inputMemory.get(bloomKey) ?? seed.bloom?.note ?? '');
                     setBlooming(true);
                   }}
                 />
