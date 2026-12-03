@@ -278,7 +278,8 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
     {!guide && !review && !fullMap && <View accessibilityRole="tablist" style={styles.nav}>
       {nav.map((item) => <Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={item.label}
         accessibilityState={{ selected: !pick && tab === item.id }} onPress={() => changeTab(item.id)}
-        style={({ pressed }) => [styles.tab, !pick && tab === item.id && styles.active, pressed && studioStyles.quiet]}>
+        style={({ pressed }) => [styles.tab, pressed && studioStyles.quiet]}>
+        {!pick && tab === item.id && <View aria-hidden style={styles.activeMark} />}
         <Ionicons name={item.icon} color={!pick && tab === item.id ? studioColors.green : studioColors.muted} size={20} />
         <Text style={[styles.tabText, !pick && tab === item.id && styles.activeText]}>{item.label}</Text>
       </Pressable>)}
@@ -290,9 +291,9 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   nav: { flexDirection: 'row', alignItems: 'stretch', gap: 4, borderTopWidth: 1, borderTopColor: studioColors.rule,
     paddingHorizontal: 10, paddingTop: 4, paddingBottom: 4, backgroundColor: studioColors.surface },
-  tab: { flex: 1, minHeight: 45, borderRadius: 10, paddingHorizontal: 2, paddingVertical: 4, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  tab: { flex: 1, minHeight: 45, position: 'relative', paddingHorizontal: 2, paddingTop: 6, paddingBottom: 3, alignItems: 'center', justifyContent: 'center', gap: 2 },
   tabText: { color: studioColors.muted, fontSize: 11, fontWeight: '600', textAlign: 'center' },
-  active: { backgroundColor: studioColors.soft },
+  activeMark: { position: 'absolute', top: 0, height: 2, width: 14, borderRadius: 1, backgroundColor: studioColors.green },
   activeText: { color: studioColors.green, fontWeight: '800' },
   mapNotice: { paddingHorizontal: 14, paddingTop: 7 },
 });

@@ -14,9 +14,9 @@ import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/see
 import { failureText } from '../utils/failureText';
 import { PlusInput, buttonSelectionProps } from './PlusUI';
 import { StudioCraftEvidence } from './StudioCraftSources';
-import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow, StudioCraftMark } from './StudioCraftVisuals';
+import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow } from './StudioCraftVisuals';
 import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
-import { IconButton, StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
+import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 export type CraftStart = { seedIds: string[]; excerpts?: CraftExcerpt[]; target?: DraftTarget };
 type Props = {
@@ -211,42 +211,30 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
       {stale && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>素材に更新があります。メモを選び直してください。</Text>}
       {!advanced && <Text style={studioStyles.muted}>案の保存にはPlusの利用権が必要です。</Text>}
       {base && candidate && <>
-        <View style={styles.down} aria-hidden><Ionicons name="arrow-down" size={18} color={studioColors.green} /></View>
-        <View testID="studio-craft-choices" style={stacked ? styles.stack : styles.choices}>
-          {choices.map(({ id, label, idea }) => {
-            const active = id === recipe;
-            const mark = craftRecipeMarks[id];
-            return <Pressable key={id} accessibilityRole="button" accessibilityLabel={`${label}。${idea.title}`} accessibilityHint={idea.summary}
-              {...buttonSelectionProps(active, busy)} disabled={busy} onPress={() => {
-                if (active) return;
-                setRecipe(id); setDetail(undefined); setNotice('');
-              }} style={({ pressed }) => [styles.recipe, stacked && styles.stackedTile, compact && styles.compactRecipe, active && styles.onRecipe, pressed && studioStyles.quiet]}>
-              <StudioCraftMark icon={mark.icon} size={compact ? 29 : 35} fill={active ? '#d5e6d8' : '#f1eee3'} />
-              <View style={[styles.tileCopy, stacked && styles.stackedCopy]}>
-                <Text style={styles.smallLabel}>{mark.label}</Text>
-                <Text style={[styles.tileTitle, compact && styles.compactTitle, stacked && styles.leftAligned]}>{idea.title}</Text>
-              </View>
-              {active && <Ionicons aria-hidden name="checkmark-circle" size={17} color={studioColors.green} style={styles.check} />}
-            </Pressable>;
-          })}
+        <View testID="studio-craft-choices">
+          <StudioSegments label="案のかたち" value={recipe} disabled={busy} items={choices.map(({ id, label, idea }) => ({
+            id, ...craftRecipeMarks[id], accessibilityLabel: `${label}。${idea.title}`, accessibilityHint: idea.summary,
+          }))} onChange={(id) => {
+            if (id === recipe) return;
+            setRecipe(id); setDetail(undefined); setNotice('');
+          }} />
         </View>
         <View style={[studioStyles.card, styles.paper, compact && styles.compactPaper]}>
-          {stack?.activeId &&
-            <View style={studioStyles.row}>
-              <StudioCraftMark icon={usesAI ? 'sparkles-outline' : 'dice-outline'} size={34} ink="#5e4672" fill="#eee4f1" />
-              <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{candidate.title}</Text>
-            </View>}
+          <View style={studioStyles.row}>
+            {stack?.activeId && <Ionicons aria-hidden name={usesAI ? 'sparkles-outline' : 'dice-outline'} size={19} color="#5e4672" />}
+            <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{candidate.title}</Text>
+          </View>
           {candidate.steps && <StudioCraftFlow steps={candidate.steps} extra={candidate.extra} stacked={stacked} compact={compact} />}
           {!!candidate.twist && <Text style={styles.twist}>{candidate.twist}</Text>}
           <View style={stacked ? styles.stack : styles.detailActions}>
             <View style={!stacked && studioStyles.grow}>
               <StudioAction label="案を読む" title={detail === 'body' ? shortActions ? '閉じる' : '本文を閉じる' : '案を読む'} icon={detail === 'body' ? 'chevron-up' : 'reader-outline'}
-                expanded={detail === 'body'} onPress={() => setDetail(detail === 'body' ? undefined : 'body')} />
+                expanded={detail === 'body'} plain onPress={() => setDetail(detail === 'body' ? undefined : 'body')} />
             </View>
             <View style={!stacked && studioStyles.grow}>
               <StudioAction label={usesAI ? 'AIに渡した一節' : '素材がどう活きたか'}
                 title={detail === 'sources' ? shortActions ? '閉じる' : '素材を閉じる' : shortActions ? '素材' : usesAI ? 'AIに渡した一節' : '使った素材'}
-                icon={detail === 'sources' ? 'chevron-up' : 'layers-outline'} expanded={detail === 'sources'}
+                icon={detail === 'sources' ? 'chevron-up' : 'layers-outline'} expanded={detail === 'sources'} plain
                 onPress={() => setDetail(detail === 'sources' ? undefined : 'sources')} />
             </View>
             {advanced && <View style={!stacked && studioStyles.grow}>
@@ -268,7 +256,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
           </View>}
           <View style={!stacked && studioStyles.grow}>
             <StudioAction label={start.target ? 'この案を下書きに加える' : '下書きで書き直す'} title={start.target ? '下書きに加える' : '下書きへ'} icon="create-outline"
-              primary={!canSaveWork} disabled={busy || !advanced} onPress={() => void adopt(false)} />
+              primary={!canSaveWork} plain={canSaveWork} disabled={busy || !advanced} onPress={() => void adopt(false)} />
           </View>
         </View>}
       </View>
@@ -280,7 +268,7 @@ const styles = StyleSheet.create({
   content: { gap: 9 },
   compactContent: { gap: 6 },
   stack: { gap: 7 },
-  board: { backgroundColor: '#efebdf', borderColor: '#e0d8c6', borderWidth: 1, borderRadius: 16, padding: 9, gap: 6 },
+  board: { backgroundColor: '#f1eee5', borderRadius: 12, padding: 8, gap: 6 },
   compactBoard: { padding: 6 },
   columns: { flexDirection: 'row', gap: 2 },
   joint: { justifyContent: 'center', alignItems: 'center' },
@@ -301,14 +289,7 @@ const styles = StyleSheet.create({
   compactTitle: { fontSize: 13, lineHeight: 18 },
   leftAligned: { textAlign: 'left' },
   prompt: { alignSelf: 'center', fontSize: 13, lineHeight: 18, color: studioColors.muted },
-  down: { alignItems: 'center' },
-  choices: { flexDirection: 'row', gap: 7 },
-  recipe: { flex: 1, minWidth: 0, position: 'relative', borderRadius: 13, borderWidth: 1, borderColor: studioColors.rule,
-    backgroundColor: studioColors.surface, alignItems: 'center', paddingHorizontal: 5, paddingVertical: 8, gap: 4, minHeight: 104 },
-  compactRecipe: { minHeight: 88, paddingVertical: 6, gap: 3 },
-  onRecipe: { backgroundColor: '#e7f0e6', borderColor: '#467560' },
-  check: { position: 'absolute', top: 5, right: 5 },
-  paper: { backgroundColor: '#fffcf3', paddingVertical: 12, gap: 10 },
+  paper: { paddingVertical: 12, gap: 10 },
   compactPaper: { padding: 10, gap: 7 },
   twist: { color: '#5e4672', fontSize: 13, lineHeight: 19, fontWeight: '700', textAlign: 'center' },
   detailActions: { flexDirection: 'row', gap: 7 },

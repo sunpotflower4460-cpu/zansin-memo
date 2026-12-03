@@ -9,7 +9,6 @@ import { craftMaterialMarks } from './StudioCraftVisuals';
 import { IconButton, StudioAction, studioColors, studioStyles } from './StudioUI';
 
 type Passage = ReturnType<typeof workAssemblyPassages>[number];
-const stripControl = '#fffdf6bd';
 
 export function StudioWorkAssembly({ passages, order, bridge, onOrder, onBridge }: {
   passages: readonly Passage[]; order: number[]; bridge: string;
@@ -36,11 +35,11 @@ export function StudioWorkAssembly({ passages, order, bridge, onOrder, onBridge 
           <View style={styles.header}>
             <Ionicons aria-hidden name={mark.icon} size={16} color={mark.ink} />
             <Text numberOfLines={2} style={[styles.sourceTitle, studioStyles.grow, { color: mark.ink }]}>{title}</Text>
-            {i > 0 && <IconButton label={`「${title}」を一つ前へ`} icon="arrow-up" color={mark.ink} background={stripControl}
+            {i > 0 && <IconButton label={`「${title}」を一つ前へ`} icon="arrow-up" color={mark.ink}
               onPress={() => move(i, -1)} />}
-            {i < order.length - 1 && <IconButton label={`「${title}」を一つ後ろへ`} icon="arrow-down" color={mark.ink} background={stripControl}
+            {i < order.length - 1 && <IconButton label={`「${title}」を一つ後ろへ`} icon="arrow-down" color={mark.ink}
               onPress={() => move(i, 1)} />}
-            {order.length > 2 && <IconButton label={`「${title}」を紙面から外す`} icon="close" color={mark.ink} background={stripControl}
+            {order.length > 2 && <IconButton label={`「${title}」を紙面から外す`} icon="close" color={mark.ink}
               onPress={() => arrange(order.filter((value) => value !== slot))} />}
           </View>
           <Text selectable style={styles.quote} testID="work-assembly-quote">{quote}</Text>
@@ -60,8 +59,8 @@ export function StudioWorkAssembly({ passages, order, bridge, onOrder, onBridge 
 }
 
 const styles = StyleSheet.create({
-  mat: { gap: 6, padding: 9, borderWidth: 1, borderColor: '#e0d8c6', borderRadius: 16, backgroundColor: '#f0ebdf' },
-  strip: { borderWidth: 1, borderLeftWidth: 4, borderRadius: 9, paddingHorizontal: 10, paddingBottom: 9, gap: 2 },
+  mat: { gap: 8 },
+  strip: { borderLeftWidth: 3, borderRadius: 7, paddingHorizontal: 10, paddingBottom: 9, gap: 2 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44 },
   sourceTitle: { fontSize: 12, fontWeight: '700', lineHeight: 18 },
   quote: { fontFamily: theme.fonts.serif, fontSize: 16, lineHeight: 25, color: studioColors.text },

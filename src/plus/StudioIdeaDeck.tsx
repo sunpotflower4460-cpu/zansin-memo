@@ -116,7 +116,7 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
   return <ScrollView style={studioStyles.root} contentContainerStyle={[studioStyles.content, styles.page]} testID="studio-idea-deck">
     <StudioTitle title="別案を引く" back={{ label: backLabel, onPress: onBack, disabled: saving }} />
     <View style={styles.stack}>
-      <View aria-hidden style={[styles.layer, styles.far]} /><View aria-hidden style={[styles.layer, styles.near]} />
+      <View aria-hidden style={styles.layer} />
       <Animated.View style={[styles.card, card && styles.drawn, {
         transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }]}>
         <View style={styles.navigator}>
@@ -124,7 +124,7 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
             onPress={() => select(cards[position - 2]?.id)} />}
           <View style={styles.stamp}>
             <StudioCraftMark icon={card ? card.kind === 'recipe' ? 'dice-outline' : 'sparkles-outline' : 'copy-outline'}
-              ink={card ? '#5e4672' : studioColors.green} fill={card ? '#eee4f1' : studioColors.soft} size={45} />
+              ink={card ? '#5e4672' : studioColors.green} fill={card ? '#eee4f1' : studioColors.soft} size={30} />
             <Text style={styles.kind}>{label}</Text>
           </View>
           {!!cards.length && <IconButton label="次のカード" icon="chevron-forward" disabled={locked || position === cards.length}
@@ -156,14 +156,13 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
 
 const styles = StyleSheet.create({
   page: { maxWidth: 570, gap: 10 },
-  stack: { position: 'relative', paddingTop: 13 },
-  layer: { position: 'absolute', borderWidth: 1, borderRadius: 16, backgroundColor: '#e8e8db', borderColor: '#d7d6c7' },
-  far: { left: 20, right: 20, top: 0, bottom: 22 },
-  near: { left: 10, right: 10, top: 6, bottom: 15, backgroundColor: '#f2eadb' },
-  card: { padding: 14, backgroundColor: '#fffcf2', borderRadius: 16, borderWidth: 1, borderColor: '#dcd4bd', gap: 8 },
-  drawn: { backgroundColor: '#fcf8fd', borderColor: '#cdbcd5' },
+  stack: { position: 'relative', paddingTop: 7 },
+  layer: { position: 'absolute', left: 10, right: 10, top: 0, bottom: 15, borderWidth: 1, borderRadius: 13,
+    backgroundColor: '#f1ede1', borderColor: studioColors.rule },
+  card: { padding: 14, backgroundColor: studioColors.surface, borderRadius: 13, borderWidth: 1, borderColor: studioColors.rule, gap: 8 },
+  drawn: { borderColor: '#cdbcd5' },
   navigator: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  stamp: { flex: 1, alignItems: 'center', gap: 5 },
+  stamp: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   kind: { color: '#5e4672', fontSize: 12, fontWeight: '700', lineHeight: 17, textAlign: 'center' },
   title: { color: studioColors.text, fontFamily: theme.fonts.serif, fontWeight: '600', fontSize: 22, lineHeight: 30, textAlign: 'center' },
   scope: { color: studioColors.muted, fontSize: 12, lineHeight: 17, textAlign: 'center' },

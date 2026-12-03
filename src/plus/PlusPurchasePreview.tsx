@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { currentEntitlement, PurchaseFlow, type EntitlementStatus, type PurchaseAdapter, type PurchaseResult, type VerifiedEntitlement } from '../domain/plus/entitlements';
 import { PlusButton } from './PlusUI';
-import { StudioAction, StudioRow, StudioTitle, studioStyles } from './StudioUI';
+import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 const product = { id: 'fixture-only', displayPrice: 'fixture', displayPeriod: 'fixture' };
 export const statusNames: Record<EntitlementStatus, string> = {
@@ -59,7 +59,7 @@ export function PlusPurchasePreview({ model, onBack, comparison }: {
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="Plus の利用状態" back={{ label: '確認画面を閉じる', onPress: onBack }} />
     <View style={styles.hero}>
-      <View style={styles.symbol} aria-hidden><Ionicons name="sparkles-outline" size={28} color="#f6e6bd" /></View>
+      <Ionicons aria-hidden name="sparkles-outline" size={24} color={studioColors.green} />
       <View style={studioStyles.grow}>
         <Text style={styles.caption}>比較用 · 請求なし</Text>
         <Text accessibilityRole="header" accessibilityLabel={'現在の試験状態 · ' + statusNames[status]} style={styles.state}>
@@ -72,7 +72,8 @@ export function PlusPurchasePreview({ model, onBack, comparison }: {
       onPress={() => void model.flow.restore()} />
     {!!messages[state.phase] && <Text accessibilityLiveRegion="polite" style={studioStyles.status}>{messages[state.phase]}</Text>}
     {checking && <StudioAction label="確認済みの取引を届ける" icon="checkmark" onPress={() => void model.approve()} />}
-    {comparison && <StudioAction label={showTests ? '試験条件を閉じる' : '試験条件を変える'} icon="options-outline" onPress={() => setShowTests(!showTests)} />}
+    {comparison && <StudioAction label={showTests ? '試験条件を閉じる' : '試験条件を変える'} icon="options-outline" plain
+      expanded={showTests} onPress={() => setShowTests(!showTests)} />}
     {(!comparison || showTests) && <View style={studioStyles.card}>
       <Text accessibilityRole="header" style={studioStyles.subtitle}>表示する状態</Text>
       <View style={studioStyles.wrap}>{(['free', 'trial_active', 'active', 'grace', 'expired', 'revoked'] as const).map((value) =>
@@ -89,8 +90,7 @@ export function PlusPurchasePreview({ model, onBack, comparison }: {
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: 18, padding: 14, gap: 12, flexDirection: 'row', alignItems: 'center', backgroundColor: '#264d3c' },
-  symbol: { width: 54, height: 54, borderRadius: 15, borderWidth: 1, borderColor: '#77917a', backgroundColor: '#365b47', alignItems: 'center', justifyContent: 'center' },
-  caption: { color: '#e2e9d6', fontSize: 13, lineHeight: 20 },
-  state: { color: '#fffdf0', fontSize: 23, lineHeight: 32, fontWeight: '700' },
+  hero: { borderRadius: 12, padding: 13, gap: 11, flexDirection: 'row', alignItems: 'center', backgroundColor: studioColors.soft },
+  caption: { color: studioColors.muted, fontSize: 13, lineHeight: 19 },
+  state: { color: studioColors.text, fontSize: 22, lineHeight: 30, fontWeight: '700' },
 });

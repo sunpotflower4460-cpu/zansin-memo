@@ -76,7 +76,7 @@ export function PlusDataScreen({ writer, onBack, onReset, comparison }: {
 }
 
 const styles = StyleSheet.create({
-  inventory: { flexDirection: 'row', paddingVertical: 10, borderRadius: 15, backgroundColor: studioColors.soft },
+  inventory: { flexDirection: 'row', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   stat: { flex: 1, alignItems: 'center', gap: 2 },
   value: { fontSize: 21, lineHeight: 28, color: studioColors.green, fontWeight: '700', fontVariant: ['tabular-nums'] },
   section: { gap: 7, paddingTop: 4 },

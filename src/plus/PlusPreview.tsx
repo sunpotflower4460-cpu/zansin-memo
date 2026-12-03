@@ -240,14 +240,11 @@ function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft,
       {onMapPattern ? <Pressable ref={patternButton} accessibilityRole="button" accessibilityLabel="サンプルを切り替える"
         accessibilityHint={patternTitle} accessibilityState={{ expanded: pickingPattern }} onPress={() => setPickingPattern(true)}
         style={({ pressed }) => [styles.planLabel, styles.patternButton, pressed && studioStyles.quiet]}>
-        <View style={studioStyles.grow}>
-          <Text style={styles.planTitle} numberOfLines={1}>{patternTitle ?? '例の庭'}</Text>
-          <Text style={styles.planState}>サンプルを選ぶ</Text>
-        </View>
+        <Text style={[styles.planTitle, studioStyles.grow]} numberOfLines={1}>{patternTitle ?? '例の庭'}</Text>
         <Ionicons name="chevron-down" color={studioColors.green} size={15} aria-hidden />
       </Pressable> : <View style={styles.planLabel}>
         <Text style={styles.planTitle}>{sample ? '例の庭' : '比較用の庭'}</Text>
-        <Text style={styles.planState} accessibilityLiveRegion="polite">{showFreeMap ? '無料版を表示中' : 'Plus を表示中'}</Text>
+        {showFreeMap && <Text style={styles.planState} accessibilityLiveRegion="polite">無料版を表示中</Text>}
       </View>}
       <Text style={styles.planTitle}>Plus</Text>
       <Switch accessibilityLabel="Plus を試す" value={!showFreeMap} onValueChange={(value) => {
@@ -428,7 +425,7 @@ const styles = StyleSheet.create({
   hidden: { display: 'none' },
   header: { width: '100%', maxWidth: 860, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 8 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  comparisonHeader: { width: '100%', maxWidth: 860, alignSelf: 'center', minHeight: 57, paddingHorizontal: 13, paddingVertical: 4,
+  comparisonHeader: { width: '100%', maxWidth: 860, alignSelf: 'center', minHeight: 50, paddingHorizontal: 13, paddingVertical: 3,
     flexDirection: 'row', alignItems: 'center', gap: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule,
     backgroundColor: studioColors.surface },
   planTitle: { color: studioColors.text, fontWeight: '700', fontSize: 14 },

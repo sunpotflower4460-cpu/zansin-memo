@@ -81,7 +81,7 @@ export function PlusCollectionScreen({ writer, source, startWithAssembly, initia
       {!store.collectionItems.length ? <View style={[studioStyles.card, galleryStyles.empty]}>
         <View style={galleryStyles.paperSymbol} aria-hidden><Ionicons name="albums-outline" size={32} color="#805844" /></View>
         <Text accessibilityRole="header" style={studioStyles.subtitle}>文章を一枚の作品に</Text>
-        <Text style={studioStyles.muted}>ことばカードや、地図つきの紙面をつくれます。</Text>
+        <Text style={studioStyles.muted}>アトリエの下書きから作品をつくれます。</Text>
         {canCompose && start && <StudioAction label={hasVersions ? '作品をつくる' : 'アトリエで下書きを書く'} icon={hasVersions ? 'add' : 'create-outline'} primary onPress={start} />}
       </View> : <>
         {canCompose && start && <StudioAction label={hasVersions ? '作品をつくる' : 'アトリエで下書きを書く'} icon="add" onPress={start} />}
@@ -170,7 +170,7 @@ function Composer({ writer, store, source, startWithAssembly, onCancel, onSave, 
   const [busy, setBusy] = React.useState(false);
   const saving = React.useRef(false);
   const { width } = useWindowDimensions();
-  const paperWidth = Math.min(560, width - 70);
+  const paperWidth = Math.min(560, width - (comparison ? 44 : 70));
   const [used, setUsed] = React.useState(0);
   const keyword = normalizeSearchText(search.trim());
   const notes = React.useMemo(() => page ? store.seeds.filter((seed) => !seed.deletedAt && (!keyword || searchableText(seed).includes(keyword))) : [],
@@ -240,7 +240,7 @@ function Composer({ writer, store, source, startWithAssembly, onCancel, onSave, 
         : <PlusInput accessibilityLabel="作品に残す文章" value={text} multiline onChangeText={(value) => edit({ text: value })} />}
       {!canCompose && <Text style={plusStyles.meta}>新しい作品の保存には利用権が必要です。入力中の文章はここで読めます。</Text>}
       {comparison && <StudioAction label={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'} title={paperOptions ? '設定を閉じる' : '紙面・出典'}
-        icon="options-outline" onPress={() => setPaperOptions(!paperOptions)} />}
+        icon="options-outline" plain expanded={paperOptions} onPress={() => setPaperOptions(!paperOptions)} />}
       {(!comparison || paperOptions) && <SectionCard>
         <Heading>紙面と出典</Heading>
         {weaving && formats}
@@ -293,7 +293,7 @@ function WorkView({ content, context, newer, store, writer, onList, onRevision, 
   const materialButtons = React.useRef(new Map<string, View>());
   const returning = React.useRef<typeof read>(undefined);
   const dimension = useWindowDimensions();
-  const width = Math.max(210, Math.min(560, dimension.width - 70));
+  const width = Math.max(210, Math.min(560, dimension.width - (comparison ? 44 : 70)));
   const height = Math.round(width * (work.kind === 'word_card' ? 1.25 : Math.SQRT2));
   const crowded = paperMap(content, width - Math.round(width * 0.09) * 2, Math.round(height * 0.30), width / PAPER_BASE_WIDTH).crowded;
   const overflow = paperOverflows(used, height) || crowded;
@@ -369,7 +369,8 @@ function WorkView({ content, context, newer, store, writer, onList, onRevision, 
   return <View style={plusStyles.full}>
     <View style={[plusStyles.full, read && { display: 'none' }]}><ScrollView ref={scroller} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}
       onScroll={(event) => { scroll.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={48}>
-      <StudioTitle title={work.title || '題名のない作品'} back={{ label: '作品集に戻る', focusRef: listBack, onPress: onList }}>
+      <StudioTitle title={comparison && work.title ? '作品' : work.title || '題名のない作品'} compact={comparison}
+        back={{ label: '作品集に戻る', focusRef: listBack, onPress: onList }}>
         {comparison && isCurrent && <IconButton label="本文・題名を編集" icon="create-outline" onPress={() => setEditing(true)} />}
       </StudioTitle>
       {justFinished && <View style={galleryStyles.completed}>
@@ -381,20 +382,22 @@ function WorkView({ content, context, newer, store, writer, onList, onRevision, 
         const next = store.collectionRevisions.find(({ id }) => id === item?.currentRevisionId);
         if (next) onRevision(next);
       }} />}
-      <PlusWorkPaper content={content} width={width} height={height} used={used} paperRef={paperRef} onMeasure={setUsed} />
-      {craftSource && <StudioCraftSources key={work.id} store={store} ids={craftSource.insertedSuggestionIds} assembly={work.assembly} label="もとにした案と一節" />}
+      <PlusWorkPaper content={content} width={width} height={height} used={used} paperRef={paperRef} onMeasure={setUsed} titleHeading={comparison} />
       {overflow && <Text style={plusStyles.alert}>一枚には収まりません。文章を調整するか、テキストで取り出せます。</Text>}
       {(content.hidden.length > 0 || content.missingMaterials > 0 || content.missingPassages > 0) && <Text style={plusStyles.meta}>削除・参照できない材料の引用を隠しています。ご自身の文章に材料の内容が残っている場合は、共有前に確認できます。</Text>}
       {!comparison && last && <Text style={plusStyles.meta}>{file && last.collectionRevisionId === work.id && file.format === last.format ? '現在の版のファイルを用意しました' : '最後の出力版は作品集に記録されています'}</Text>}
       <Actions>
         {!comparison && isCurrent && <PlusButton label="本文・題名を編集" onPress={() => setEditing(true)} />}
-        <StudioAction label={`${workFormat(work).toUpperCase()}ファイルを作る`} icon="download-outline" primary={!file} disabled={busy || overflow || used === 0} onPress={() => void output('paper')} />
-        <StudioAction label="テキストファイルを作る" title={comparison ? 'テキスト' : undefined} icon="document-text-outline" disabled={busy} onPress={() => void output('text')} />
+        <StudioAction label={`${workFormat(work).toUpperCase()}ファイルを作る`} title={comparison ? `${workFormat(work).toUpperCase()}で書き出す` : undefined}
+          icon="download-outline" primary={!file} disabled={busy || overflow || used === 0} onPress={() => void output('paper')} />
+        <StudioAction label="テキストファイルを作る" title={comparison ? 'テキスト' : undefined} icon="document-text-outline" plain={comparison}
+          disabled={busy} onPress={() => void output('text')} />
         {file && <StudioAction label="ファイルを取り出す・共有" title="共有・保存" icon="share-outline" primary onPress={deliverFile} />}
       </Actions>
       {notice && <Text accessibilityLiveRegion="polite" style={plusStyles.meta}>{notice}</Text>}
+      {craftSource && <StudioCraftSources key={work.id} store={store} ids={craftSource.insertedSuggestionIds} assembly={work.assembly} label="もとにした案と一節" />}
       {comparison && (linkedMaterials.length > 0 || isCurrent) && <StudioAction label={details ? '作品の詳細を閉じる' : '作品の詳細を開く'}
-        title={details ? '詳細を閉じる' : '材料と作品の設定'} icon="ellipsis-horizontal" onPress={() => setDetails(!details)} />}
+        title={details ? '詳細を閉じる' : '作品の詳細'} icon="ellipsis-horizontal" plain expanded={details} onPress={() => setDetails(!details)} />}
       {(!comparison || details) && linkedMaterials.length > 0 && <SectionCard><Heading>作品の材料</Heading>
         {linkedMaterials.map((entry) => <View key={entry.id} style={plusStyles.rule}>
           <Text style={plusStyles.text}>{entry.title || '題名のない材料'}</Text>
@@ -468,11 +471,11 @@ function WorkEditor({ writer, store, work, onBack, onSave }: {
 }
 
 const galleryStyles = StyleSheet.create({
-  empty: { alignItems: 'flex-start', padding: 16, backgroundColor: '#f6edde', borderColor: '#e5d8c5' },
+  empty: { alignItems: 'flex-start', padding: 16 },
   paperSymbol: { width: 56, height: 60, borderRadius: 10, backgroundColor: '#fff9ea', alignItems: 'center', justifyContent: 'center' },
   shelf: { gap: 6 },
-  work: { minHeight: 118, flexDirection: 'row', gap: 11, padding: 10, alignItems: 'center', borderRadius: 16, borderWidth: 1,
-    borderColor: studioColors.rule, backgroundColor: studioColors.surface },
+  work: { minHeight: 106, flexDirection: 'row', gap: 11, padding: 8, alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   cover: { width: 63, minHeight: 84, gap: 5, borderWidth: 1, borderRadius: 7, borderColor: '#e7d7bc',
     backgroundColor: '#f5ecd7', alignItems: 'center', justifyContent: 'center' },
   white: { backgroundColor: '#fffefa', borderColor: '#dddcd2' },

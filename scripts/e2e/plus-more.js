@@ -74,6 +74,11 @@ const centerOf = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height
     await button('この版を残す').click();
     await page.getByText('版を保存しました', { exact: true }).waitFor();
     await button('この版を作品にする').waitFor();
+    assert.equal(await button('この版から考え直す').count(), 0);
+    await button('版の操作を開く').click();
+    await button('この版から考え直す').waitFor();
+    await button('版の操作を閉じる').click();
+    assert.equal(await button('この版から考え直す').count(), 0);
     await button('アトリエを閉じる').click();
     assert.equal((await read()).atelierRevisions[0].text, draft);
     await button('作品集に戻る').click();

@@ -139,7 +139,7 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
   return <ScrollView ref={scroll} style={studioStyles.root} contentContainerStyle={studioStyles.content}
     keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}>
     <StudioTitle title="記録">
-      {canEdit && <StudioAction label="この日の振り返りへ" title="振り返り" icon="book-outline" onPress={() => openEditor()} />}
+      {canEdit && <StudioAction label="この日の振り返りへ" title="振り返り" icon="book-outline" plain onPress={() => openEditor()} />}
       <IconButton label="メモを書く" icon="create-outline" onPress={onWrite} />
     </StudioTitle>
     {advanced && <StudioSegments label="記録の見方" items={modes} value={mode} onChange={(value) => { setMode(value); setLimit(basePageSize); }} />}
@@ -148,16 +148,6 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
         <IconButton label="前の月" icon="chevron-back" onPress={() => shiftMonth(-1)} />
         <Text accessibilityRole="header" style={[studioStyles.subtitle, styles.month]}>{calendarDate(`${month}-01`).toLocaleDateString('ja-JP', { year: 'numeric', month: 'long' })}</Text>
         <IconButton label="次の月" icon="chevron-forward" onPress={() => shiftMonth(1)} />
-      </View>
-      <View style={styles.summary}>
-        {[
-          { label: 'メモ', count: monthlyMemos, color: studioColors.green },
-          { label: 'つながり', count: monthlyConnections, color: studioColors.orange },
-          { label: '振り返り', count: monthlyReflections, color: '#625782' },
-          ...(monthlyWorks ? [{ label: '作品', count: monthlyWorks, color: '#325e82' }] : []),
-        ].map(({ label, count, color }) => <View key={label} style={styles.legend}>
-          <View style={[styles.marker, { backgroundColor: color }]} /><Text style={studioStyles.muted}>{label} {count}</Text>
-        </View>)}
       </View>
       <View style={styles.week}>{weekdayNames.map((label) => <Text key={label} style={styles.weekLabel}>{label}</Text>)}</View>
       {Array.from({ length: calendarRows }, (_, row) => <View key={row} style={styles.week}>
@@ -178,13 +168,23 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
           </Pressable>;
         })}
       </View>)}
+      {(monthlyMemos + monthlyConnections + monthlyReflections + monthlyWorks > 0) && <View style={styles.summary}>
+        {[
+          { label: 'メモ', count: monthlyMemos, color: studioColors.green },
+          { label: 'つながり', count: monthlyConnections, color: studioColors.orange },
+          { label: '振り返り', count: monthlyReflections, color: '#625782' },
+          { label: '作品', count: monthlyWorks, color: '#325e82' },
+        ].filter(({ count }) => count > 0).map(({ label, count, color }) => <View key={label} style={styles.legend}>
+          <View aria-hidden style={[styles.marker, { backgroundColor: color }]} /><Text style={studioStyles.muted}>{label} {count}</Text>
+        </View>)}
+      </View>}
       {(day !== today || showLatestDay) && <View style={studioStyles.wrap}>
         {day !== today && <StudioAction label="今日に戻る" onPress={() => pick(today)} />}
         {showLatestDay && <StudioAction label="最新の記録" onPress={() => pick(latestDay)} />}
       </View>}
     </View> : <>
       <StudioSegments label="足あとの絞り込み" items={filters} value={filter} onChange={(value) => { setFilter(value); setLimit(basePageSize); }} />
-      <View style={studioStyles.card}>
+      <View style={styles.dayDetails}>
       {timeline.length ? timeline.slice(0, limit).map(({ key, entries }) => <View key={key} style={styles.timelineDay}>
         <Pressable accessibilityRole="button" accessibilityLabel={`${dateLabel(key)}の記録を開く`} onPress={() => showDay(key)} style={styles.timelineDate}>
           <Text style={studioStyles.subtitle}>{dateLabel(key)}</Text><Ionicons name="chevron-forward" size={15} color={studioColors.muted} />
@@ -220,7 +220,7 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
       </View>
       {notice && <Text accessibilityLiveRegion="polite" style={notice.error ? studioStyles.error : studioStyles.status}>{notice.text}</Text>}
     </View>}
-    {advanced && mode === 'calendar' && <View style={studioStyles.card} onLayout={({ nativeEvent }) => {
+    {advanced && mode === 'calendar' && <View style={styles.dayDetails} onLayout={({ nativeEvent }) => {
       if (revealDay.current) { revealDay.current = false; scroll.current?.scrollTo({ y: Math.max(0, nativeEvent.layout.y - 10), animated: false }); }
     }}>
       <Text accessibilityRole="header" style={studioStyles.subtitle}>{dateLabel(day)}</Text>
@@ -235,6 +235,7 @@ const styles = StyleSheet.create({
   calendarNarrow: { marginHorizontal: -10, paddingHorizontal: 0 },
   month: { flex: 1, textAlign: 'center' },
   summary: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-around', paddingVertical: 3, gap: 5 },
+  dayDetails: { gap: 8, paddingHorizontal: 4, paddingTop: 8 },
   legend: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   week: { flexDirection: 'row' },
   weekLabel: { flex: 1, textAlign: 'center', fontSize: 12, color: studioColors.muted },
@@ -250,5 +251,5 @@ const styles = StyleSheet.create({
   timelineDay: { gap: 5, paddingBottom: 9 },
   timelineDate: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   event: { minHeight: 51, flexDirection: 'row', gap: 9, alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule, paddingVertical: 5 },
-  eventIcon: { width: 33, height: 33, justifyContent: 'center', alignItems: 'center', backgroundColor: studioColors.soft, borderRadius: 9 },
+  eventIcon: { width: 29, height: 33, justifyContent: 'center', alignItems: 'center' },
 });
