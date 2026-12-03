@@ -1,5 +1,5 @@
 import { adoptCraft } from '../domain/plus/atelier';
-import { createCollectionWork, defaultWorkLayout } from '../domain/plus/collection';
+import { createCollectionWork, defaultWorkLayout, latestWorkAssembly } from '../domain/plus/collection';
 import { composeCraft, craftPart } from '../domain/plus/craft';
 import { insightMaterials, rankInsights, shortlistInsights } from '../domain/plus/insights';
 import { indexMap } from '../domain/plus/map';
@@ -32,8 +32,10 @@ export function buildPlusReviewExample(destination: PlusGuideDestination, patter
   const saved = adoptCraft({ id: 'example-review-craft', target: { projectId: 'example-review-project', branchId: 'example-review-branch', expected: 0 },
     create: true, candidate, saveVersion: true, at }).apply(garden);
   if ('rejected' in saved || !saved.atelierRevisions[0]) return { garden, craft };
-  const work = createCollectionWork({ itemId: 'example-review-work', revisionId: reviewWorkId, atelierRevisionId: saved.atelierRevisions[0].id,
-    title: candidate.title, text: candidate.body, at, layout: defaultWorkLayout, materialSnapshotIds: [] }).apply(saved);
+  const source = saved.atelierRevisions[0];
+  const work = createCollectionWork({ itemId: 'example-review-work', revisionId: reviewWorkId, atelierRevisionId: source.id,
+    title: candidate.title, text: '書き出しが浮かばない日は、帰り道の写真を一枚だけ開いてみる。',
+    at, layout: { ...defaultWorkLayout, includeSources: true }, materialSnapshotIds: [], assembly: latestWorkAssembly(saved, source) }).apply(saved);
   return { garden: 'rejected' in work ? saved : work, craft };
 }
 

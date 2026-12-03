@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { WorkContent } from '../domain/plus/collection';
 import { theme } from '../styles/theme';
+import { craftMaterialMarks } from './StudioCraftVisuals';
 
 /** 紙面の寸法はすべてこの幅を基準に比例させ、端末の幅で「一枚に収まるか」が変わらないようにする。 */
 export const PAPER_BASE_WIDTH = 360;
@@ -28,8 +29,8 @@ export function paperMap(content: WorkContent, width: number, height: number, un
 const PAPER_FIT_SLACK = 2;
 export const paperOverflows = (used: number, height: number) => used > height + PAPER_FIT_SLACK;
 
-export function PlusWorkPaper({ content, width, height, paperRef, onMeasure }: {
-  content: WorkContent; width: number; height: number; paperRef: RefObject<View | null>; onMeasure: (used: number) => void;
+export function PlusWorkPaper({ content, width, height, used, paperRef, onMeasure }: {
+  content: WorkContent; width: number; height: number; used: number; paperRef?: RefObject<View | null>; onMeasure: (used: number) => void;
 }) {
   const margin = Math.round(width * 0.09);
   const chartHeight = Math.round(height * 0.30);
@@ -62,13 +63,24 @@ export function PlusWorkPaper({ content, width, height, paperRef, onMeasure }: {
     </View>
     {content.diagram.nodes.length > 0 && <Text allowFontScaling={false} style={citation}>実線は保存したときのつながり</Text>}
   </View>;
-  return <View ref={paperRef} testID="work-paper" collapsable={false} style={[styles.paper, { width, height, padding: margin, backgroundColor: color }]}>
+  const displayedHeight = paperOverflows(used, height) ? used : height;
+  return <View ref={paperRef} testID="work-paper" collapsable={false}
+    style={[styles.paper, { width, height: displayedHeight, padding: margin, backgroundColor: color }]}>
     <View style={[styles.sheet, { gap: 12 * unit }]} onLayout={(event) => onMeasure(event.nativeEvent.layout.height + margin * 2)}>
       {content.work.title && <Text allowFontScaling={false} style={[styles.title, { fontSize: font * 1.45, textAlign }]}>{content.work.title}</Text>}
       {content.layout.mapPosition === 'above' && chart}
-      <Text allowFontScaling={false} style={[styles.body, { fontSize: font, lineHeight: font * 1.65, textAlign }]}>{content.work.textSnapshot}</Text>
+      {content.body.map((entry, i) => {
+        const text = <Text key={i} allowFontScaling={false} style={[styles.body, { fontSize: font, lineHeight: font * 1.65, textAlign }]}>{entry.text}</Text>;
+        if (entry.kind === 'text') return text;
+        const mark = craftMaterialMarks[entry.slot];
+        return <View key={i} testID="paper-assembled-excerpt" style={[styles.excerpt, { backgroundColor: mark.fill, borderColor: mark.border,
+          borderLeftWidth: 3 * unit, borderRadius: 4 * unit, paddingVertical: 8 * unit, paddingHorizontal: 10 * unit }]}>
+          {text}
+          {content.layout.includeSources && entry.title && <Text allowFontScaling={false} style={[citation, { color: mark.ink, textAlign }]}>{entry.title}</Text>}
+        </View>;
+      })}
       {content.layout.mapPosition === 'below' && chart}
-      {content.layout.includeSources && content.materials.map((source) => <Text key={source.id} allowFontScaling={false} style={citation}>
+      {content.citations.map((source) => <Text key={source.id} allowFontScaling={false} style={citation}>
         {source.title ? `${source.title}\n` : ''}{source.text}
       </Text>)}
     </View>
@@ -80,6 +92,7 @@ const styles = StyleSheet.create({
   sheet: { gap: 12, flexShrink: 0 },
   title: { fontFamily: theme.fonts.serif, fontWeight: '600', color: theme.colors.text },
   body: { fontFamily: theme.fonts.serif, color: theme.colors.text, flexShrink: 0 },
+  excerpt: { flexShrink: 0, borderWidth: StyleSheet.hairlineWidth },
   citation: { fontSize: 12, lineHeight: 18, color: theme.colors.textMuted },
   line: { position: 'absolute', height: 2, backgroundColor: theme.colors.primary },
   node: { position: 'absolute', minHeight: 44, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.border, padding: 4, justifyContent: 'center' },

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { adoptCraft, appendAtelierIdea, createAtelier, readCraftEvidence, saveAtelierText, trackPin } from '../domain/plus/atelier';
+import { createCollectionWork, defaultWorkLayout, latestWorkAssembly, saveWorkDraft, saveWorkEdit, workContent, workOutputKey, workText } from '../domain/plus/collection';
 import { composeCraft, craftDrawOptions, craftExcerpts, craftPart, craftRecipes, defaultCraftExcerpt } from '../domain/plus/craft';
 import { requirePlusAccess } from '../domain/plus/entitlements';
 import { createIdeaDraw, type IdeaDrawPrompt } from '../domain/plus/ideaDraw';
@@ -217,6 +218,54 @@ test('a work can show an exact historical craft excerpt and hides lost or delete
   const older = { ...saved, atelierSuggestions: saved.atelierSuggestions.map((entry) => ({ ...entry,
     craft: { ...entry.craft!, uses: undefined } })) };
   assert.equal(parseStoreV3(serializeStoreV3(older)).ok, true);
+});
+
+test('a work joins only the selected excerpts in paper order, with a separately editable connecting line', () => {
+  const originals = seeds.map((seed) => ({ ...seed, body: `別の一節。\n${seed.body}` }));
+  const selected = originals.map((seed) => craftPart(seed, craftExcerpts(seed.body)[1]));
+  const crafted = adoptCraft({ ...args, candidate: composeCraft(selected, 'experience')! }).apply({ ...store, seeds: originals });
+  assert.ok(!('rejected' in crafted));
+  const source = crafted.atelierRevisions[0];
+  const setup = latestWorkAssembly(crafted, source)!;
+  assert.deepEqual(setup, { suggestionId: args.id, order: [0, 1, 2] });
+  const bridge = 'この二つを読んで、一日の景色を思い出した。';
+  const options = { itemId: 'work', revisionId: 'paper', atelierRevisionId: source.id, title: '一日の景色', text: bridge, at,
+    layout: { ...defaultWorkLayout, includeSources: true }, materialSnapshotIds: [], assembly: { ...setup, order: [2, 0] } };
+  for (const invalid of [{ ...setup, order: [2, 2] }, { ...setup, order: [0, 3] }, { ...setup, suggestionId: 'another' }]) {
+    assert.ok('rejected' in createCollectionWork({ ...options, assembly: invalid }).apply(crafted));
+  }
+
+  const command = createCollectionWork(options);
+  const saved = command.apply(crafted);
+  assert.ok(!('rejected' in saved));
+  assert.deepEqual(command.apply(saved), saved);
+  const restored = parseStoreV3(serializeStoreV3(saved));
+  assert.ok(restored.ok);
+  const [work] = restored.store.collectionRevisions;
+  assert.equal(work.textSnapshot, bridge);
+  assert.deepEqual(work.materialSnapshotIds, [source.materialSnapshotIds[2], source.materialSnapshotIds[0]]);
+  const content = workContent(restored.store, work);
+  assert.deepEqual(content.body.map(({ text }) => text), [selected[2].quote, bridge, selected[0].quote]);
+  assert.equal(workText(content), `一日の景色\n\n${selected[2].quote}\n木陰\n\n${bridge}\n\n${selected[0].quote}\n今日の日記`);
+
+  const changed = { ...restored.store, seeds: originals.map((seed, i) => i === 2 ? { ...seed, body: '新しい一節。' } : seed) };
+  assert.deepEqual(workContent(changed, work).body, content.body);
+  const deleted = { ...changed, seeds: changed.seeds.map((seed, i) => i === 2 ? { ...seed, deletedAt: at } : seed) };
+  const redacted = workContent(deleted, work);
+  assert.equal(redacted.missingPassages, 1);
+  assert.notEqual(workOutputKey(redacted), workOutputKey(content));
+  assert.equal(workText(redacted), `一日の景色\n\n${bridge}\n\n${selected[0].quote}\n今日の日記`);
+  assert.ok('rejected' in command.apply({ ...crafted, seeds: deleted.seeds }));
+
+  const drafted = saveWorkDraft({ itemId: 'work', base: 'paper', expected: 0, title: work.title, text: '', at, operationId: 'clear-line' }).apply(saved);
+  assert.ok(!('rejected' in drafted));
+  const revised = saveWorkEdit('work', 'paper', 1, 'paper-v2', at).apply(drafted);
+  assert.ok(!('rejected' in revised));
+  assert.deepEqual(revised.collectionRevisions[0], work);
+  const next = revised.collectionRevisions[1];
+  assert.deepEqual(next.assembly, work.assembly);
+  assert.deepEqual(workContent(revised, next).body.map(({ text }) => text), [selected[2].quote, selected[0].quote]);
+  assert.deepEqual(revised.seeds, originals);
 });
 
 test('an existing branch keeps its text and pins and rejects adoption after a competing edit', async () => {

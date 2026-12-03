@@ -178,7 +178,7 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('レシピでもう一案').waitFor();
     await openExample('works');
     await heading('一枚から始まる日記').waitFor();
-    await button('もとにした案と一節').click();
+    await button('紙面に綴った一節').click();
     await page.getByTestId('studio-craft-sources').getByText('写真を一枚選ぶ', { exact: true }).waitFor();
     await button('本文・題名を編集').click();
     const editedTitle = '散歩の便り';

@@ -4,8 +4,8 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { SectionCard } from '../components/SectionCard';
 import type { GardenV3Writer } from '../data/gardenV3Writer';
 import { materialState } from '../domain/plus/atelier';
-import { createCollectionWork, defaultWorkLayout, getWorkOnReturn, moveWork, recordWorkOutput, removeWork, saveWorkDraft, saveWorkEdit,
-  workContent, workFormat, workOutputKey, workText, type WorkContent } from '../domain/plus/collection';
+import { createCollectionWork, defaultWorkLayout, getWorkOnReturn, latestWorkAssembly, moveWork, recordWorkOutput, removeWork, saveWorkDraft, saveWorkEdit,
+  workAssemblyPassages, workContent, workFormat, workOutputKey, workText, type WorkContent } from '../domain/plus/collection';
 import type { AtelierRevision, CollectionReturnContext, CollectionRevision, GardenStoreV3, SourceSnapshot } from '../domain/plus/contracts';
 import { requirePlusAccess } from '../domain/plus/entitlements';
 import { readSource } from '../domain/plus/sources';
@@ -13,10 +13,13 @@ import { showConfirm } from '../utils/confirm';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { failureText } from '../utils/failureText';
+import { triggerSuccessFeedback } from '../utils/feedback';
 import { Actions, focusControl, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 import { PAPER_BASE_WIDTH, PlusWorkPaper, paperMap, paperOverflows } from './PlusWorkPaper';
 import { StudioCraftSources } from './StudioCraftSources';
+import { craftMaterialMarks } from './StudioCraftVisuals';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
+import { StudioWorkAssembly } from './StudioWorkAssembly';
 import { useBufferedText } from './useBufferedText';
 import { makeWorkFile, makeWorkText } from './workFiles';
 import type { GeneratedWorkFile } from './workFileTypes';
@@ -25,16 +28,18 @@ const now = () => new Date().toISOString();
 const missingWork = '開いていた作品の版を確認できません';
 
 /** 作品にする前の入力。画面を閉じても残せるよう、呼び出し側が版のIDごとに持つ。 */
-export type ComposerDrafts = Map<string, { title: string; text: string }>;
+type ComposerForm = { title: string; text: string; bridge: string; mode: 'weave' | 'text'; assembly?: CollectionRevision['assembly'] };
+export type ComposerDrafts = Map<string, ComposerForm>;
 
-export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, canCompose, canComposeNow, comparison, backLabel, onStartDraft, composerDrafts }: {
+export function PlusCollectionScreen({ writer, source, startWithAssembly, initialWorkId, onBack, canCompose, canComposeNow, comparison, backLabel, onStartDraft, composerDrafts }: {
   writer: GardenV3Writer; source?: AtelierRevision; initialWorkId?: string; onBack: () => void; canCompose: boolean; canComposeNow: () => boolean;
-  comparison?: boolean; backLabel?: string; onStartDraft?: () => void; composerDrafts?: ComposerDrafts;
+  startWithAssembly?: boolean; comparison?: boolean; backLabel?: string; onStartDraft?: () => void; composerDrafts?: ComposerDrafts;
 }) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const [composing, setComposing] = React.useState(source);
   const [choosing, setChoosing] = React.useState(false);
   const [reordering, setReordering] = React.useState(false);
+  const [finishedId, setFinishedId] = React.useState<string>();
   const [selected, setSelected] = React.useState<CollectionReturnContext | undefined>(() => {
     const work = initialWorkId && store.collectionRevisions.find(({ id }) => id === initialWorkId);
     return work ? { collectionItemId: work.itemId, collectionRevisionId: work.id, scrollOffset: 0 } : undefined;
@@ -48,12 +53,13 @@ export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, ca
     setNotice('');
     setSelected({ collectionItemId: work.itemId, collectionRevisionId: work.id, scrollOffset: 0 });
   };
-  if (composing) return <Composer writer={writer} source={composing} store={store} comparison={comparison} drafts={composerDrafts}
+  if (composing) return <Composer writer={writer} source={composing} startWithAssembly={startWithAssembly} store={store} comparison={comparison} drafts={composerDrafts}
     onCancel={source ? onBack : () => setComposing(undefined)} canCompose={canCompose} canComposeNow={canComposeNow}
-    onSave={(work) => { setComposing(undefined); setChoosing(false); open(work); }} />;
+    onSave={(work) => { setComposing(undefined); setChoosing(false); setFinishedId(work.id); open(work); }} />;
 
   if (context && selected) return <WorkView key={context.revision.id} content={workContent(store, context.revision)}
-    context={selected} newer={context.newer} store={store} writer={writer} comparison={comparison} onList={() => { setSelected(undefined); setNotice(''); }}
+    context={selected} newer={context.newer} store={store} writer={writer} comparison={comparison} justFinished={finishedId === context.revision.id}
+    onList={() => { setSelected(undefined); setFinishedId(undefined); setNotice(''); }}
     onRevision={open} onMissing={showMissing} />;
 
   const back = source ? 'アトリエに戻る' : backLabel ?? '地図に戻る';
@@ -87,13 +93,15 @@ export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, ca
             <Pressable accessibilityRole="button" accessibilityLabel="作品を開く" accessibilityHint={work.title}
               onPress={() => open(work)} style={({ pressed }) => [galleryStyles.work, pressed && studioStyles.quiet]}>
               <View aria-hidden style={[galleryStyles.cover, work.layout?.paper === 'white' && galleryStyles.white]}>
-                <Ionicons name={isMap ? 'git-network-outline' : 'text-outline'} size={21} color="#805844" />
-                <View style={galleryStyles.rule} /><View style={[galleryStyles.rule, galleryStyles.shortRule]} />
+                <Ionicons name={isMap ? 'git-network-outline' : work.assembly ? 'layers-outline' : 'text-outline'} size={21} color="#805844" />
+                {work.assembly ? work.assembly.order.map((slot) => <View key={slot} style={[galleryStyles.coverStrip,
+                  { backgroundColor: craftMaterialMarks[slot].fill, borderLeftColor: craftMaterialMarks[slot].ink }]} />)
+                  : <><View style={galleryStyles.rule} /><View style={[galleryStyles.rule, galleryStyles.shortRule]} /></>}
               </View>
               <View style={studioStyles.grow}>
-                <Text style={galleryStyles.format}>{isMap ? '地図つきの紙面' : 'ことばカード'}</Text>
+                <Text style={galleryStyles.format}>{isMap ? '地図つきの紙面' : work.assembly ? '一節を綴ったカード' : 'ことばカード'}</Text>
                 <Text numberOfLines={2} style={studioStyles.subtitle}>{work.title || '題名のない作品'}</Text>
-                <Text numberOfLines={2} style={studioStyles.muted}>{work.textSnapshot}</Text>
+                {!!work.textSnapshot.trim() && <Text numberOfLines={2} style={studioStyles.muted}>{work.textSnapshot}</Text>}
               </View>
               <Ionicons name="chevron-forward" size={16} color={studioColors.green} />
             </Pressable>
@@ -116,7 +124,7 @@ export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, ca
       const work = store.collectionRevisions.find((revision) => revision.id === item.currentRevisionId);
       return work && <SectionCard key={item.id}>
         <Heading>{work.title || '題名のない作品'}</Heading>
-        <Text style={plusStyles.meta}>{work.kind === 'word_card' ? 'ことばカード' : '地図と文章の1ページ'}</Text>
+        <Text style={plusStyles.meta}>{work.kind !== 'word_card' ? '地図と文章の1ページ' : work.assembly ? '一節を綴ったカード' : 'ことばカード'}</Text>
         <Text numberOfLines={3} style={plusStyles.original}>{work.textSnapshot}</Text>
         <Actions><PlusButton label="作品を開く" onPress={() => open(work)} />
           <PlusButton label="前へ移動" disabled={i === 0} onPress={() => void writer.run(moveWork(item.id, -1, createId()))} />
@@ -127,16 +135,29 @@ export function PlusCollectionScreen({ writer, source, initialWorkId, onBack, ca
   </ScrollView>;
 }
 
-function Composer({ writer, store, source, onCancel, onSave, canCompose, canComposeNow, comparison, drafts }: {
+function Composer({ writer, store, source, startWithAssembly, onCancel, onSave, canCompose, canComposeNow, comparison, drafts }: {
   writer: GardenV3Writer; store: GardenStoreV3; source: AtelierRevision; onCancel: () => void; onSave: (work: CollectionRevision) => void;
-  canCompose: boolean; canComposeNow: () => boolean; comparison?: boolean; drafts?: ComposerDrafts;
+  startWithAssembly?: boolean; canCompose: boolean; canComposeNow: () => boolean; comparison?: boolean; drafts?: ComposerDrafts;
 }) {
-  const [title, setTitle] = React.useState(() => drafts?.get(source.id)?.title ?? source.title ?? '');
-  const [text, setText] = React.useState(() => drafts?.get(source.id)?.text ?? source.text);
-  const remember = (next: { title: string; text: string }) => {
-    if (next.title === (source.title ?? '') && next.text === source.text) drafts?.delete(source.id);
+  const [initial] = React.useState<ComposerForm>(() => {
+    const assembly = latestWorkAssembly(store, source);
+    return { title: source.title ?? '', text: source.text, bridge: '', mode: startWithAssembly && assembly ? 'weave' : 'text', assembly };
+  });
+  const [form, setForm] = React.useState(() => drafts?.get(source.id) ?? initial);
+  const current = React.useRef(form);
+  function edit(changes: Partial<ComposerForm>) {
+    const next = { ...current.current, ...changes };
+    current.current = next;
+    setForm(next);
+    if (next.title === initial.title && next.text === initial.text && next.bridge === initial.bridge && next.mode === initial.mode &&
+        next.assembly?.order.join() === initial.assembly?.order.join()) drafts?.delete(source.id);
     else drafts?.set(source.id, next);
-  };
+  }
+  const { title, text, bridge, mode, assembly } = form;
+  const weaving = mode === 'weave' && !!assembly;
+  const suggestionId = assembly?.suggestionId;
+  const passages = React.useMemo(() => suggestionId ? workAssemblyPassages(store, source, suggestionId) : [], [suggestionId, source, store]);
+  const order = assembly?.order.filter((slot) => passages.some((entry) => entry.slot === slot)) ?? [];
   const [layout, setLayout] = React.useState<NonNullable<CollectionRevision['layout']>>(defaultWorkLayout);
   const [page, setPage] = React.useState(false);
   const [paperOptions, setPaperOptions] = React.useState(false);
@@ -144,27 +165,29 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
   const [included, setIncluded] = React.useState<string[]>([]);
   const [search, setSearch] = React.useState('');
   const [limit, setLimit] = React.useState(16);
-  const [preview, setPreview] = React.useState<{ command: ReturnType<typeof createCollectionWork>; content: WorkContent }>();
+  const [preview, setPreview] = React.useState<{ command: ReturnType<typeof createCollectionWork>; work: CollectionRevision; newSnapshots: SourceSnapshot[] }>();
   const [notice, setNotice] = React.useState('');
   const [busy, setBusy] = React.useState(false);
   const saving = React.useRef(false);
-  const paperRef = React.useRef<View>(null);
   const { width } = useWindowDimensions();
   const paperWidth = Math.min(560, width - 70);
   const [used, setUsed] = React.useState(0);
   const keyword = normalizeSearchText(search.trim());
-  const notes = store.seeds.filter((seed) => !seed.deletedAt && (!keyword || searchableText(seed).includes(keyword)));
+  const notes = React.useMemo(() => page ? store.seeds.filter((seed) => !seed.deletedAt && (!keyword || searchableText(seed).includes(keyword))) : [],
+    [page, store.seeds, keyword]);
   const project = store.atelierProjects.find((entry) => entry.id === source.projectId);
   const layoutAtOrigin = project?.originNavigation;
 
   function review() {
-    const command = createCollectionWork({ itemId: createId(), revisionId: createId(), atelierRevisionId: source.id, title, text, layout, at: now(),
-      materialSnapshotIds: included, map: page ? { nodes: chosen.map((seedId) => ({ seedId, snapshotId: createId() })),
+    const command = createCollectionWork({ itemId: createId(), revisionId: createId(), atelierRevisionId: source.id, title,
+      text: weaving ? bridge : text, layout, at: now(), assembly: weaving ? { ...assembly, order } : undefined,
+      materialSnapshotIds: weaving ? [] : included, map: page ? { nodes: chosen.map((seedId) => ({ seedId, snapshotId: createId() })),
         positions: layoutAtOrigin?.layoutSnapshot.positions, viewId: layoutAtOrigin?.origin.kind === 'saved' ? layoutAtOrigin.origin.mapViewId : undefined } : undefined });
-    const proposal = command.apply(writer.getSnapshot());
+    const latest = writer.getSnapshot();
+    const proposal = command.apply(latest);
     if ('rejected' in proposal) { setNotice(proposal.rejected); return; }
     const work = proposal.collectionRevisions.at(-1)!;
-    setUsed(0); setPreview({ command, content: workContent(proposal, work) }); setNotice('');
+    setUsed(0); setPreview({ command, work, newSnapshots: proposal.sourceSnapshots.slice(latest.sourceSnapshots.length) }); setNotice('');
   }
 
   async function save() {
@@ -172,9 +195,10 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
     saving.current = true; setBusy(true);
     try {
       const result = await writer.run(requirePlusAccess(preview.command, canComposeNow));
-      const work = writer.getSnapshot().collectionRevisions.find(({ id }) => id === preview.content.work.id);
+      const work = writer.getSnapshot().collectionRevisions.find(({ id }) => id === preview.work.id);
       if (result.ok && work) {
         drafts?.delete(source.id);
+        triggerSuccessFeedback();
         onSave(work);
       }
       else setNotice(failureText(result.ok ? {} : result, '作品を保存できませんでした。内容は残っています。'));
@@ -183,57 +207,73 @@ function Composer({ writer, store, source, onCancel, onSave, canCompose, canComp
 
   if (preview) {
     const height = Math.round(paperWidth * (page ? Math.SQRT2 : 1.25));
-    return <ScrollView style={studioStyles.root} contentContainerStyle={plusStyles.page}>
-      <StudioTitle title="作品のプレビュー" back={{ label: '内容を選び直す', onPress: () => setPreview(undefined), disabled: busy }} />
-      <StudioCraftSources store={store} ids={source.insertedSuggestionIds} label="もとにした案と一節" />
-      <PlusWorkPaper content={preview.content} width={paperWidth} height={height} paperRef={paperRef} onMeasure={setUsed} />
-      {paperOverflows(used, height) && <Text style={plusStyles.alert}>この内容は一枚に収まりません。文章や出典を調整できます。</Text>}
-      {notice && <Text accessibilityLiveRegion="polite" style={plusStyles.alert}>{notice}</Text>}
-      <StudioAction label="作品集に残す" icon="checkmark" primary disabled={busy || !canCompose} onPress={() => void save()} />
-      {!canCompose && <Text style={plusStyles.meta}>新しい作品を保存できる利用権の確認が必要です。編集中の文章は残っています。</Text>}
-    </ScrollView>;
+    const content = workContent({ ...store, sourceSnapshots: [...store.sourceSnapshots, ...preview.newSnapshots] }, preview.work);
+    return <View style={studioStyles.root}>
+      <ScrollView style={studioStyles.root} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}>
+        <StudioTitle title="作品のプレビュー" back={{ label: '内容を選び直す', onPress: () => { setPreview(undefined); setNotice(''); }, disabled: busy }} />
+        <PlusWorkPaper content={content} width={paperWidth} height={height} used={used} onMeasure={setUsed} />
+        {paperOverflows(used, height) && <Text style={plusStyles.alert}>この内容は一枚に収まりません。文章や出典を調整できます。</Text>}
+        <StudioCraftSources store={store} ids={source.insertedSuggestionIds} assembly={content.work.assembly} label="もとにした案と一節" />
+      </ScrollView>
+      <View style={galleryStyles.finishDock}><View style={galleryStyles.dockContent}>
+        {(notice || content.missingPassages > 0) && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>
+          {notice || '素材に更新があります。紙面に綴る一節を選び直してください。'}</Text>}
+        <StudioAction label="作品集に残す" icon="checkmark" primary disabled={busy || !canCompose || content.missingPassages > 0} onPress={() => void save()} />
+        {!canCompose && <Text style={plusStyles.meta}>新しい作品を保存できる利用権の確認が必要です。編集中の文章は残っています。</Text>}
+      </View></View>
+    </View>;
   }
 
-  return <ScrollView style={studioStyles.root} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}
-    automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
-    <StudioTitle title="作品をつくる" back={{ label: '作品づくりを閉じる', onPress: onCancel }} />
-    <StudioSegments label="作品のかたち" items={[{ id: 'card', label: 'ことばカード', icon: 'copy-outline' },
-      { id: 'page', label: '地図と文章の1ページ', icon: 'map-outline' }]}
-      value={page ? 'page' : 'card'} onChange={(value) => setPage(value === 'page')} />
-    <PlusInput accessibilityLabel="作品の題名" placeholder="題名（任意）" value={title} onChangeText={(value) => { setTitle(value); remember({ title: value, text }); }} />
-    <PlusInput accessibilityLabel="作品に残す文章" value={text} multiline onChangeText={(value) => { setText(value); remember({ title, text: value }); }} />
-    {!canCompose && <Text style={plusStyles.meta}>新しい作品の保存には利用権が必要です。入力中の文章はここで読めます。</Text>}
-    {comparison && <StudioAction label={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'} title={paperOptions ? '設定を閉じる' : '紙面・出典'}
-      icon="options-outline" onPress={() => setPaperOptions(!paperOptions)} />}
-    {(!comparison || paperOptions) && <SectionCard>
-      <Heading>紙面と出典</Heading>
-      <Actions><PlusButton label="和紙色" selected={layout.paper === 'washi'} onPress={() => setLayout({ ...layout, paper: 'washi' })} />
-        <PlusButton label="白い紙" selected={layout.paper === 'white'} onPress={() => setLayout({ ...layout, paper: 'white' })} />
-        <PlusButton label="文章を中央に置く" selected={layout.textAlign === 'center'} onPress={() => setLayout({ ...layout, textAlign: layout.textAlign === 'center' ? 'start' : 'center' })} />
-        <PlusButton label="出典を紙面に含める" selected={layout.includeSources} onPress={() => setLayout({ ...layout, includeSources: !layout.includeSources })} /></Actions>
-      {source.materialSnapshotIds.map((id) => {
-        const material = store.sourceSnapshots.find((snapshot) => snapshot.id === id);
-        const state = materialState(store.seeds, material);
-        if (state === 'deleted' || state === 'missing') return <Text key={id} style={plusStyles.meta}>現在は参照できない材料</Text>;
-        return <PlusButton key={id} label={`${material?.title || '題名なし'}の当時の材料を作品に残す`} selected={included.includes(id)}
-          onPress={() => setIncluded((before) => before.includes(id) ? before.filter((value) => value !== id) : [...before, id])} />;
-      })}
-    </SectionCard>}
-    {page && <SectionCard><Heading>地図に含める種 · {chosen.length}件</Heading>
-      <PlusButton label="図を文章の下に置く" selected={layout.mapPosition === 'below'} onPress={() => setLayout({ ...layout, mapPosition: layout.mapPosition === 'below' ? 'above' : 'below' })} />
-      <PlusInput accessibilityLabel="作品の地図に含める種を探す" value={search} onChangeText={(value) => { setSearch(value); setLimit(16); }} />
-      {notes.slice(0, limit).map((seed) => <PlusButton key={seed.id} label={`${toSeedSnippet(seed, 42)}を図に含める`} selected={chosen.includes(seed.id)}
-        onPress={() => setChosen((before) => before.includes(seed.id) ? before.filter((id) => id !== seed.id) : [...before, seed.id])} />)}
-      {notes.length > limit && <PlusButton label="さらに表示" onPress={() => setLimit(limit + 16)} />}
-    </SectionCard>}
-    {notice && <Text accessibilityLiveRegion="polite" style={plusStyles.alert}>{notice}</Text>}
-    <PlusButton label="紙面を確認" primary disabled={!text.trim() || (page && !chosen.length)} onPress={review} />
-  </ScrollView>;
+  const formats = <StudioSegments label="作品のかたち" items={[{ id: 'card', label: 'ことばカード', icon: 'copy-outline' },
+    { id: 'page', label: '地図と文章の1ページ', icon: 'map-outline' }]}
+    value={page ? 'page' : 'card'} onChange={(value) => setPage(value === 'page')} />;
+  return <View style={studioStyles.root}>
+    <ScrollView style={studioStyles.root} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}
+      automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
+      <StudioTitle title="作品をつくる" back={{ label: '作品づくりを閉じる', onPress: onCancel }} />
+      {assembly && <StudioSegments label="仕上げ方" items={[{ id: 'weave', label: '一節を綴る', icon: 'layers-outline' },
+        { id: 'text', label: '案を仕上げる', icon: 'create-outline' }]} value={mode} onChange={(value) => edit({ mode: value })} />}
+      {!weaving && formats}
+      <PlusInput accessibilityLabel="作品の題名" placeholder="題名（任意）" value={title} onChangeText={(value) => edit({ title: value })} />
+      {weaving ? <StudioWorkAssembly passages={passages} order={order} bridge={bridge} onOrder={(next) => edit({ assembly: { ...assembly, order: next } })}
+        onBridge={(value) => edit({ bridge: value })} />
+        : <PlusInput accessibilityLabel="作品に残す文章" value={text} multiline onChangeText={(value) => edit({ text: value })} />}
+      {!canCompose && <Text style={plusStyles.meta}>新しい作品の保存には利用権が必要です。入力中の文章はここで読めます。</Text>}
+      {comparison && <StudioAction label={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'} title={paperOptions ? '設定を閉じる' : '紙面・出典'}
+        icon="options-outline" onPress={() => setPaperOptions(!paperOptions)} />}
+      {(!comparison || paperOptions) && <SectionCard>
+        <Heading>紙面と出典</Heading>
+        {weaving && formats}
+        <Actions><PlusButton label="和紙色" selected={layout.paper === 'washi'} onPress={() => setLayout({ ...layout, paper: 'washi' })} />
+          <PlusButton label="白い紙" selected={layout.paper === 'white'} onPress={() => setLayout({ ...layout, paper: 'white' })} />
+          <PlusButton label="文章を中央に置く" selected={layout.textAlign === 'center'} onPress={() => setLayout({ ...layout, textAlign: layout.textAlign === 'center' ? 'start' : 'center' })} />
+          <PlusButton label="出典を紙面に含める" selected={layout.includeSources} onPress={() => setLayout({ ...layout, includeSources: !layout.includeSources })} /></Actions>
+        {!weaving && source.materialSnapshotIds.map((id) => {
+          const material = store.sourceSnapshots.find((snapshot) => snapshot.id === id);
+          const state = materialState(store.seeds, material);
+          if (state === 'deleted' || state === 'missing') return <Text key={id} style={plusStyles.meta}>現在は参照できない材料</Text>;
+          return <PlusButton key={id} label={`${material?.title || '題名なし'}の当時の材料を作品に残す`} selected={included.includes(id)}
+            onPress={() => setIncluded((before) => before.includes(id) ? before.filter((value) => value !== id) : [...before, id])} />;
+        })}
+      </SectionCard>}
+      {page && <SectionCard><Heading>地図に含める種 · {chosen.length}件</Heading>
+        <PlusButton label="図を文章の下に置く" selected={layout.mapPosition === 'below'} onPress={() => setLayout({ ...layout, mapPosition: layout.mapPosition === 'below' ? 'above' : 'below' })} />
+        <PlusInput accessibilityLabel="作品の地図に含める種を探す" value={search} onChangeText={(value) => { setSearch(value); setLimit(16); }} />
+        {notes.slice(0, limit).map((seed) => <PlusButton key={seed.id} label={`${toSeedSnippet(seed, 42)}を図に含める`} selected={chosen.includes(seed.id)}
+          onPress={() => setChosen((before) => before.includes(seed.id) ? before.filter((id) => id !== seed.id) : [...before, seed.id])} />)}
+        {notes.length > limit && <PlusButton label="さらに表示" onPress={() => setLimit(limit + 16)} />}
+      </SectionCard>}
+    </ScrollView>
+    <View style={galleryStyles.finishDock}><View style={galleryStyles.dockContent}>
+      {notice && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{notice}</Text>}
+      <StudioAction label="紙面を確認" icon="reader-outline" primary disabled={(weaving ? order.length < 2 : !text.trim()) || (page && !chosen.length)} onPress={review} />
+    </View></View>
+  </View>;
 }
 
-function WorkView({ content, context, newer, store, writer, onList, onRevision, onMissing, comparison }: {
+function WorkView({ content, context, newer, store, writer, onList, onRevision, onMissing, comparison, justFinished }: {
   content: WorkContent; context: CollectionReturnContext; newer: boolean; store: GardenStoreV3; writer: GardenV3Writer;
-  onList: () => void; onRevision: (next: CollectionRevision) => void; onMissing: () => void; comparison?: boolean;
+  onList: () => void; onRevision: (next: CollectionRevision) => void; onMissing: () => void; comparison?: boolean; justFinished: boolean;
 }) {
   const { work } = content;
   const [editing, setEditing] = React.useState(false);
@@ -332,15 +372,19 @@ function WorkView({ content, context, newer, store, writer, onList, onRevision, 
       <StudioTitle title={work.title || '題名のない作品'} back={{ label: '作品集に戻る', focusRef: listBack, onPress: onList }}>
         {comparison && isCurrent && <IconButton label="本文・題名を編集" icon="create-outline" onPress={() => setEditing(true)} />}
       </StudioTitle>
+      {justFinished && <View style={galleryStyles.completed}>
+        <Ionicons aria-hidden name="checkmark-circle" size={19} color={studioColors.green} />
+        <Text accessibilityLiveRegion="polite" style={studioStyles.status}>作品集に残しました</Text>
+      </View>}
       {newer && <PlusButton label="新しい作品版を開く" onPress={() => {
         const item = store.collectionItems.find(({ id }) => id === work.itemId);
         const next = store.collectionRevisions.find(({ id }) => id === item?.currentRevisionId);
         if (next) onRevision(next);
       }} />}
-      {craftSource && <StudioCraftSources key={work.id} store={store} ids={craftSource.insertedSuggestionIds} label="もとにした案と一節" />}
-      <PlusWorkPaper content={content} width={width} height={height} paperRef={paperRef} onMeasure={setUsed} />
+      <PlusWorkPaper content={content} width={width} height={height} used={used} paperRef={paperRef} onMeasure={setUsed} />
+      {craftSource && <StudioCraftSources key={work.id} store={store} ids={craftSource.insertedSuggestionIds} assembly={work.assembly} label="もとにした案と一節" />}
       {overflow && <Text style={plusStyles.alert}>一枚には収まりません。文章を調整するか、テキストで取り出せます。</Text>}
-      {(content.hidden.length > 0 || content.missingMaterials > 0) && <Text style={plusStyles.meta}>削除・参照できない材料の引用を隠しています。ご自身の文章に材料の内容が残っている場合は、共有前に確認できます。</Text>}
+      {(content.hidden.length > 0 || content.missingMaterials > 0 || content.missingPassages > 0) && <Text style={plusStyles.meta}>削除・参照できない材料の引用を隠しています。ご自身の文章に材料の内容が残っている場合は、共有前に確認できます。</Text>}
       {!comparison && last && <Text style={plusStyles.meta}>{file && last.collectionRevisionId === work.id && file.format === last.format ? '現在の版のファイルを用意しました' : '最後の出力版は作品集に記録されています'}</Text>}
       <Actions>
         {!comparison && isCurrent && <PlusButton label="本文・題名を編集" onPress={() => setEditing(true)} />}
@@ -413,10 +457,11 @@ function WorkEditor({ writer, store, work, onBack, onSave }: {
     if (!lock.current) buffered.edit((before) => JSON.stringify({ ...JSON.parse(before), [field]: value }));
   }
   return <ScrollView contentContainerStyle={plusStyles.page} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
-    <Heading title>作品の文章を編集</Heading>
+    <Heading title>{work.assembly ? '題名とつなぐ言葉を編集' : '作品の文章を編集'}</Heading>
     <PlusInput accessibilityLabel="保存済み作品の題名" value={form.title} editable={!saving} onChangeText={(value) => edit('title', value)} />
-    <PlusInput accessibilityLabel="保存済み作品の本文" value={form.text} multiline editable={!saving} onChangeText={(value) => edit('text', value)} />
-    <Actions><PlusButton label="変更を保存" primary disabled={saving || !form.text.trim()} onPress={() => void finish(true)} />
+    <PlusInput accessibilityLabel="保存済み作品の本文" placeholder={work.assembly ? 'つなぐ言葉を添える' : undefined}
+      value={form.text} multiline editable={!saving} onChangeText={(value) => edit('text', value)} />
+    <Actions><PlusButton label="変更を保存" primary disabled={saving || (!work.assembly && !form.text.trim())} onPress={() => void finish(true)} />
       <PlusButton label="書きかけを残して戻る" disabled={saving} onPress={() => void finish(false)} /></Actions>
     {(buffered.message || notice) && <Text accessibilityLiveRegion="polite" style={plusStyles.alert}>{buffered.message || notice}</Text>}
   </ScrollView>;
@@ -431,7 +476,12 @@ const galleryStyles = StyleSheet.create({
   cover: { width: 63, minHeight: 84, gap: 5, borderWidth: 1, borderRadius: 7, borderColor: '#e7d7bc',
     backgroundColor: '#f5ecd7', alignItems: 'center', justifyContent: 'center' },
   white: { backgroundColor: '#fffefa', borderColor: '#dddcd2' },
+  coverStrip: { height: 6, width: 33, borderLeftWidth: 2, borderRadius: 2 },
   rule: { height: 1, width: 28, backgroundColor: '#b59d82' },
   shortRule: { width: 21 },
   format: { fontSize: 12, color: '#805844', fontWeight: '700' },
+  finishDock: { borderTopWidth: 1, borderTopColor: studioColors.rule, backgroundColor: studioColors.surface },
+  dockContent: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 6 },
+  completed: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 8, backgroundColor: studioColors.soft },
 });

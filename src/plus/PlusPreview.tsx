@@ -126,7 +126,7 @@ function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft,
   const [materialIds, setMaterialIds] = React.useState<string[]>([]);
   const [materialsOpen, setMaterialsOpen] = React.useState(false);
   const [atelierList, setAtelierList] = React.useState(false);
-  const [collection, setCollection] = React.useState<{ source?: AtelierRevision; backLabel?: string; workId?: string } | undefined>(() =>
+  const [collection, setCollection] = React.useState<{ source?: AtelierRevision; startWithAssembly?: boolean; backLabel?: string; workId?: string } | undefined>(() =>
     sample === 'works' && enabled.collection ? { workId: reviewWorkId } : undefined);
   const atelierReturn = React.useRef<typeof collection>(undefined);
   const [purchase, setPurchase] = React.useState(false);
@@ -341,9 +341,9 @@ function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft,
     {craft && <StudioCraftBench start={craft} writer={writer} advanced={rights.atelierAdvanced && enabled.atelier} canUse={canUseAtelier}
       canUseAI={() => canDrawAI('workbench')} canCompose={canCompose} onBack={() => setCraft(undefined)}
       onDraft={(id) => { setCraft(undefined); closeMaterials(false); setAtelier(id); }}
-      onWork={(id, source) => { setCraft(undefined); closeMaterials(false); setAtelier(id); setCollection({ source }); }} />}
+      onWork={(id, source) => { setCraft(undefined); closeMaterials(false); setAtelier(id); setCollection({ source, startWithAssembly: true }); }} />}
     {collection && <PlusCollectionScreen writer={writer} composerDrafts={composerDrafts} source={collection.source} initialWorkId={collection.workId} canCompose={enabled.collection && rights.composeWork}
-      comparison={comparison} backLabel={collection.backLabel} onStartDraft={enabled.atelier && rights.atelierAdvanced ? () => {
+      startWithAssembly={collection.startWithAssembly} comparison={comparison} backLabel={collection.backLabel} onStartDraft={enabled.atelier && rights.atelierAdvanced ? () => {
         atelierReturn.current = collection; setCollection(undefined); setAtelierList(true);
       } : undefined}
       canComposeNow={canCompose} onBack={() => setCollection(undefined)} />}
