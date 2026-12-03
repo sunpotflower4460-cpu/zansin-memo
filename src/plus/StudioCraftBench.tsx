@@ -13,7 +13,7 @@ import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { failureText } from '../utils/failureText';
 import { PlusInput, buttonSelectionProps } from './PlusUI';
-import { StudioCraftEvidence } from './StudioCraftSources';
+import { StudioCraftEvidence, StudioMaterialToggle } from './StudioCraftSources';
 import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow } from './StudioCraftVisuals';
 import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
@@ -221,7 +221,8 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
         </View>
         <View style={[studioStyles.card, styles.paper, compact && styles.compactPaper]}>
           <View style={studioStyles.row}>
-            {stack?.activeId && <Ionicons aria-hidden name={usesAI ? 'sparkles-outline' : 'dice-outline'} size={19} color="#5e4672" />}
+            <Ionicons aria-hidden name={stack?.activeId ? usesAI ? 'sparkles-outline' : 'dice-outline' : craftRecipeMarks[recipe].icon}
+              size={19} color={stack?.activeId ? '#5e4672' : studioColors.green} />
             <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{candidate.title}</Text>
           </View>
           {candidate.steps && <StudioCraftFlow steps={candidate.steps} extra={candidate.extra} stacked={stacked} compact={compact} />}
@@ -231,12 +232,8 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
               <StudioAction label="案を読む" title={detail === 'body' ? shortActions ? '閉じる' : '本文を閉じる' : '案を読む'} icon={detail === 'body' ? 'chevron-up' : 'reader-outline'}
                 expanded={detail === 'body'} plain onPress={() => setDetail(detail === 'body' ? undefined : 'body')} />
             </View>
-            <View style={!stacked && studioStyles.grow}>
-              <StudioAction label={usesAI ? 'AIに渡した一節' : '素材がどう活きたか'}
-                title={detail === 'sources' ? shortActions ? '閉じる' : '素材を閉じる' : shortActions ? '素材' : usesAI ? 'AIに渡した一節' : '使った素材'}
-                icon={detail === 'sources' ? 'chevron-up' : 'layers-outline'} expanded={detail === 'sources'} plain
-                onPress={() => setDetail(detail === 'sources' ? undefined : 'sources')} />
-            </View>
+            <StudioMaterialToggle slots={parts.map((_, i) => i)} label={usesAI ? 'AIに渡した一節' : '素材がどう活きたか'}
+              expanded={detail === 'sources'} fill={!stacked} onPress={() => setDetail(detail === 'sources' ? undefined : 'sources')} />
             {advanced && <View style={!stacked && studioStyles.grow}>
               <StudioAction label="別案を引く" title={shortActions ? '別案' : undefined} icon="dice-outline" disabled={busy}
                 onPress={() => setDeckOpen(true)} />

@@ -6,9 +6,21 @@ import type { CollectionRevision, GardenStoreV3 } from '../domain/plus/contracts
 import { craftRoles } from '../domain/plus/craft';
 import { buttonSelectionProps } from './PlusUI';
 import { craftMaterialMarks, craftRecipeMarks, StudioCraftMark } from './StudioCraftVisuals';
+import { StudioMaterialPreview } from './StudioPreviews';
 import { StudioAction, studioColors, studioStyles } from './StudioUI';
 
 type Ingredient = { title?: string; quote?: string; use?: string; changed?: boolean; slot?: number };
+
+export function StudioMaterialToggle({ slots, label, caption, expanded, fill, onPress }: {
+  slots: readonly number[]; label: string; caption?: string; expanded: boolean; fill?: boolean; onPress: () => void;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded }} onPress={onPress}
+    style={({ pressed }) => [styles.materialToggle, fill && studioStyles.grow, expanded && styles.materialOpen, pressed && studioStyles.quiet]}>
+    <StudioMaterialPreview slots={slots} />
+    {!!caption && <Text style={studioStyles.actionText}>{caption}</Text>}
+    <Ionicons aria-hidden name={expanded ? 'chevron-up' : 'chevron-down'} size={13} color={studioColors.green} />
+  </Pressable>;
+}
 
 export function StudioCraftEvidence({ ingredients }: { ingredients: Ingredient[] }) {
   const [selected, setSelected] = React.useState(0);
@@ -56,9 +68,9 @@ export function StudioCraftSources({ store, ids, assembly, label = '作業台で
   if (!suggestions.length) return null;
   const hasMaterials = suggestions.some((entry) => entry.evidence.length > 0);
   return <View style={styles.stack} testID="studio-craft-sources">
-    <StudioAction label={assembly ? '紙面に綴った一節' : hasMaterials ? label : 'もとにしたAIの案'}
-      title={assembly ? '紙面の素材' : hasMaterials ? '使った素材' : 'もとにしたAIの案'}
-      icon={open ? 'chevron-up' : 'layers-outline'} expanded={open} plain onPress={() => setOpen(!open)} />
+    {assembly ? <StudioMaterialToggle slots={assembly.order} label="紙面に綴った一節" caption="素材" expanded={open} onPress={() => setOpen(!open)} />
+      : <StudioAction label={hasMaterials ? label : 'もとにしたAIの案'} title={hasMaterials ? '使った素材' : 'もとにしたAIの案'}
+        icon={open ? 'chevron-up' : 'layers-outline'} expanded={open} plain onPress={() => setOpen(!open)} />}
     {open && suggestions.map((entry) => {
       const craft = entry.craft!;
       const ai = craft.generator === 'on_device';
@@ -83,6 +95,9 @@ export function StudioCraftSources({ store, ids, assembly, label = '作業台で
 
 const styles = StyleSheet.create({
   stack: { gap: 8 },
+  materialToggle: { minHeight: 44, minWidth: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+    borderWidth: 1, borderColor: 'transparent', borderRadius: 9 },
+  materialOpen: { borderColor: studioColors.rule, backgroundColor: studioColors.soft },
   tabs: { flexDirection: 'row', gap: 6 },
   tab: { flex: 1, minWidth: 0, minHeight: 65, position: 'relative', alignItems: 'center', justifyContent: 'center', gap: 3,
     padding: 5, borderRadius: 8, borderWidth: 1, borderColor: 'transparent' },

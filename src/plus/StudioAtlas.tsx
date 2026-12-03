@@ -11,14 +11,15 @@ import { atlasOverviewBatch, StudioAtlasOverview } from './StudioAtlasOverview';
 import { StudioAtlasOutline } from './StudioAtlasOutline';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
 import { StudioNoteList } from './StudioNoteList';
+import { StudioMapPreview } from './StudioPreviews';
 import { StudioAction, StudioSegments, studioColors, studioStyles } from './StudioUI';
 
 const batch = 6;
 export type StudioAtlasView = 'overview' | 'branches' | 'list';
 const views = [
-  { id: 'overview', label: '一望', icon: 'map-outline' },
-  { id: 'branches', label: '枝をたどる', icon: 'git-branch-outline' },
-  { id: 'list', label: '一覧', icon: 'list-outline' },
+  { id: 'overview', label: '一望', preview: <StudioMapPreview mode="overview" /> },
+  { id: 'branches', label: '枝', accessibilityLabel: '枝をたどる', preview: <StudioMapPreview mode="branch" /> },
+  { id: 'list', label: '一覧', preview: <StudioMapPreview mode="list" /> },
 ] as const;
 type ScrollReturn = { y: number; focus?: () => void };
 

@@ -17,7 +17,7 @@ import { triggerSuccessFeedback } from '../utils/feedback';
 import { Actions, focusControl, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 import { PAPER_BASE_WIDTH, PlusWorkPaper, paperMap, paperOverflows } from './PlusWorkPaper';
 import { StudioCraftSources } from './StudioCraftSources';
-import { craftMaterialMarks } from './StudioCraftVisuals';
+import { StudioPaperPreview } from './StudioPreviews';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import { StudioWorkAssembly } from './StudioWorkAssembly';
 import { useBufferedText } from './useBufferedText';
@@ -92,12 +92,7 @@ export function PlusCollectionScreen({ writer, source, startWithAssembly, initia
           return <View key={item.id} style={galleryStyles.shelf}>
             <Pressable accessibilityRole="button" accessibilityLabel="作品を開く" accessibilityHint={work.title}
               onPress={() => open(work)} style={({ pressed }) => [galleryStyles.work, pressed && studioStyles.quiet]}>
-              <View aria-hidden style={[galleryStyles.cover, work.layout?.paper === 'white' && galleryStyles.white]}>
-                <Ionicons name={isMap ? 'git-network-outline' : work.assembly ? 'layers-outline' : 'text-outline'} size={21} color="#805844" />
-                {work.assembly ? work.assembly.order.map((slot) => <View key={slot} style={[galleryStyles.coverStrip,
-                  { backgroundColor: craftMaterialMarks[slot].fill, borderLeftColor: craftMaterialMarks[slot].ink }]} />)
-                  : <><View style={galleryStyles.rule} /><View style={[galleryStyles.rule, galleryStyles.shortRule]} /></>}
-              </View>
+              <StudioPaperPreview large map={isMap} strips={work.assembly?.order} bridge={Boolean(work.textSnapshot.trim())} white={work.layout?.paper === 'white'} />
               <View style={studioStyles.grow}>
                 <Text style={galleryStyles.format}>{isMap ? '地図つきの紙面' : work.assembly ? '一節を綴ったカード' : 'ことばカード'}</Text>
                 <Text numberOfLines={2} style={studioStyles.subtitle}>{work.title || '題名のない作品'}</Text>
@@ -224,15 +219,20 @@ function Composer({ writer, store, source, startWithAssembly, onCancel, onSave, 
     </View>;
   }
 
-  const formats = <StudioSegments label="作品のかたち" items={[{ id: 'card', label: 'ことばカード', icon: 'copy-outline' },
-    { id: 'page', label: '地図と文章の1ページ', icon: 'map-outline' }]}
+  const formats = <StudioSegments label="作品のかたち" items={[
+    { id: 'card', label: 'ことばカード', preview: <StudioPaperPreview strips={weaving ? order : undefined} bridge={Boolean(bridge.trim())} /> },
+    { id: 'page', label: '地図つき', accessibilityLabel: '地図と文章の1ページ',
+      preview: <StudioPaperPreview map strips={weaving ? order : undefined} bridge={Boolean(bridge.trim())} /> },
+  ]}
     value={page ? 'page' : 'card'} onChange={(value) => setPage(value === 'page')} />;
   return <View style={studioStyles.root}>
     <ScrollView style={studioStyles.root} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}
       automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
       <StudioTitle title="作品をつくる" back={{ label: '作品づくりを閉じる', onPress: onCancel }} />
-      {assembly && <StudioSegments label="仕上げ方" items={[{ id: 'weave', label: '一節を綴る', icon: 'layers-outline' },
-        { id: 'text', label: '案を仕上げる', icon: 'create-outline' }]} value={mode} onChange={(value) => edit({ mode: value })} />}
+      {assembly && <StudioSegments label="仕上げ方" items={[
+        { id: 'weave', label: '一節を綴る', preview: <StudioPaperPreview strips={order} bridge={Boolean(bridge.trim())} /> },
+        { id: 'text', label: '案を仕上げる', preview: <StudioPaperPreview /> },
+      ]} value={mode} onChange={(value) => edit({ mode: value })} />}
       {!weaving && formats}
       <PlusInput accessibilityLabel="作品の題名" placeholder="題名（任意）" value={title} onChangeText={(value) => edit({ title: value })} />
       {weaving ? <StudioWorkAssembly passages={passages} order={order} bridge={bridge} onOrder={(next) => edit({ assembly: { ...assembly, order: next } })}
@@ -476,12 +476,6 @@ const galleryStyles = StyleSheet.create({
   shelf: { gap: 6 },
   work: { minHeight: 106, flexDirection: 'row', gap: 11, padding: 8, alignItems: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
-  cover: { width: 63, minHeight: 84, gap: 5, borderWidth: 1, borderRadius: 7, borderColor: '#e7d7bc',
-    backgroundColor: '#f5ecd7', alignItems: 'center', justifyContent: 'center' },
-  white: { backgroundColor: '#fffefa', borderColor: '#dddcd2' },
-  coverStrip: { height: 6, width: 33, borderLeftWidth: 2, borderRadius: 2 },
-  rule: { height: 1, width: 28, backgroundColor: '#b59d82' },
-  shortRule: { width: 21 },
   format: { fontSize: 12, color: '#805844', fontWeight: '700' },
   finishDock: { borderTopWidth: 1, borderTopColor: studioColors.rule, backgroundColor: studioColors.surface },
   dockContent: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 6 },

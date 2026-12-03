@@ -19,14 +19,14 @@ import { StudioMapConnector } from './StudioMapConnector';
 import { StudioAtlas, type StudioAtlasView } from './StudioAtlas';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
 import { StudioNoteList } from './StudioNoteList';
+import { StudioMapPreview, StudioSkyPreview } from './StudioPreviews';
 import { IconButton, StudioAction, StudioSegments, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
 
 const layouts = [
-  { id: 'radial', label: 'マインドマップ', icon: 'git-network-outline' },
-  { id: 'constellation', label: '星座', icon: 'sparkles-outline' },
-  { id: 'list', label: '一覧', accessibilityLabel: 'つながり一覧', icon: 'list-outline' },
+  { id: 'radial', label: 'マップ', accessibilityLabel: 'マインドマップ', preview: <StudioMapPreview mode="local" /> },
+  { id: 'constellation', label: '星座', preview: <StudioSkyPreview /> },
+  { id: 'list', label: '一覧', accessibilityLabel: 'つながり一覧', preview: <StudioMapPreview mode="list" /> },
 ] as const;
-const compactLayouts = [{ ...layouts[0], label: 'マップ', accessibilityLabel: layouts[0].label }, layouts[1], layouts[2]] as const;
 const noPlacements: readonly StudioPlacement[] = [];
 
 function DockButton({ label, text, icon, onPress, primary, focusRef }: {
@@ -325,7 +325,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[studioStyles.text, studioStyles.grow]}>{preview.label}</Text>
         <StudioAction label="元の画面に戻る" onPress={preview.onClose} />
       </View>}
-      {!preview && !editing && !immersive && <StudioSegments label="地図の見方" items={width <= 350 || fontScale > 1.25 ? compactLayouts : layouts}
+      {!preview && !editing && !immersive && <StudioSegments label="地図の見方" items={layouts}
         value={layout} onChange={(value) => onSettings({ layout: value })} />}
       {layout !== 'list' && <View style={[styles.diagram, layout !== 'radial' && styles.hidden]}><StudioMapCanvas
         index={index} center={center} selected={selected.id} emphasisId={preview?.emphasisId ?? routeVia} routeVia={viaId} palette={settings.palette}

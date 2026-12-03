@@ -16,11 +16,12 @@ const filters = [{ id: 'all', label: 'すべて' }, { id: 'memo', label: 'メモ
   { id: 'reflection', label: '振り返り' }, { id: 'work', label: '作品' }] as const;
 const weekdayNames = ['月', '火', '水', '木', '金', '土', '日'];
 const eventTypes = {
-  memo: { label: 'メモ', icon: 'document-text-outline' },
-  connection: { label: 'つながり', icon: 'git-network-outline' },
-  work: { label: '作品', icon: 'albums-outline' },
-  reflection: { label: '振り返り', icon: 'book-outline' },
-} satisfies Record<RecordEvent['kind'], { label: string; icon: StudioIcon }>;
+  memo: { label: 'メモ', icon: 'document-text-outline', color: studioColors.green, light: '#fff6df' },
+  connection: { label: 'つながり', icon: 'git-network-outline', color: studioColors.orange, light: '#f4c99f' },
+  reflection: { label: '振り返り', icon: 'book-outline', color: '#625782', light: '#d6c5f0' },
+  work: { label: '作品', icon: 'albums-outline', color: '#325e82', light: '#acd4f5' },
+} satisfies Record<RecordEvent['kind'], { label: string; icon: StudioIcon; color: string; light: string }>;
+const eventKinds = ['memo', 'connection', 'reflection', 'work'] as const;
 const dateLabel = (key: string) => calendarDate(key).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' });
 const basePageSize = 24;
 
@@ -34,7 +35,7 @@ function EventRows({ events, onRead, onWork, onRelation, onReflect }: {
       : event.kind === 'connection' ? onRelation && (() => onRelation(event.pair))
         : event.kind === 'work' ? onWork : onReflect;
     const content = <>
-      <View style={styles.eventIcon}><Ionicons name={eventTypes[event.kind].icon} color={studioColors.green} size={17} /></View>
+      <View style={styles.eventIcon}><Ionicons aria-hidden name={eventTypes[event.kind].icon} color={eventTypes[event.kind].color} size={17} /></View>
       <View style={studioStyles.grow}><Text style={studioStyles.text} numberOfLines={2}>{event.label}</Text></View>
       {onPress && <Ionicons name="chevron-forward" size={15} color={studioColors.muted} />}
     </>;
@@ -42,6 +43,11 @@ function EventRows({ events, onRead, onWork, onRelation, onReflect }: {
       ? `${event.label}を地図で見る` : `${eventTypes[event.kind].label}、${event.label}`} onPress={onPress} style={({ pressed }) => [styles.event, pressed && studioStyles.quiet]}>{content}</Pressable>
       : <View key={event.id} style={styles.event}>{content}</View>;
   });
+}
+
+function RecordMark({ kind, selected }: { kind: RecordEvent['kind']; selected?: boolean }) {
+  const { color, light } = eventTypes[kind];
+  return <View aria-hidden style={[styles.marker, styles[kind], { backgroundColor: selected ? light : color }]} />;
 }
 
 /** 書きかけの振り返り。表示の切り替えで画面が閉じても残せるよう、呼び出し側が持てる。 */
@@ -79,11 +85,14 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
   const body = draft?.body ?? reflection?.body ?? '';
   const canEdit = Boolean(reflection) || advanced;
   const events = (days.get(day) ?? []).filter(({ kind }) => kind !== 'reflection');
-  const monthlyEvents = [...days.entries()].filter(([key]) => key.startsWith(month)).flatMap(([, entries]) => entries);
-  const monthlyMemos = monthlyEvents.filter(({ kind }) => kind === 'memo').length;
-  const monthlyConnections = monthlyEvents.filter(({ kind }) => kind === 'connection').length;
-  const monthlyReflections = monthlyEvents.filter(({ kind }) => kind === 'reflection').length;
-  const monthlyWorks = monthlyEvents.filter(({ kind }) => kind === 'work').length;
+  const monthCounts = React.useMemo(() => {
+    const counts = { memo: 0, connection: 0, reflection: 0, work: 0 };
+    for (const [key, entries] of days) {
+      if (!key.startsWith(month)) continue;
+      for (const { kind } of entries) counts[kind]++;
+    }
+    return eventKinds.flatMap((kind) => counts[kind] ? [{ kind, count: counts[kind] }] : []);
+  }, [days, month]);
   const latestDay = sortedDays[0];
   const showLatestDay = Boolean(latestDay && latestDay !== day && latestDay !== today);
   const timeline = React.useMemo(() => sortedDays.flatMap((key) => {
@@ -154,28 +163,22 @@ export function StudioRecords({ writer, index, advanced, canCreateReflection, on
         {calendar.slice(row * 7, row * 7 + 7).map((cell) => {
           const entries = days.get(cell.day) ?? [];
           const kinds = new Set(entries.map(({ kind }) => kind));
+          const marks = eventKinds.filter((kind) => kinds.has(kind));
           const active = day === cell.day;
           return <Pressable key={cell.day} accessibilityRole="button" {...buttonSelectionProps(active)} testID={`record-day-${cell.day}`}
             accessibilityLabel={`${dateLabel(cell.day)}${cell.day === today ? '、今日' : ''}、記録${entries.length}件`}
+            accessibilityHint={marks.length ? marks.map((kind) => eventTypes[kind].label).join('、') : undefined}
             onPress={() => pick(cell.day)} style={[styles.day, active && styles.today, !cell.inMonth && !active && styles.dimmed]}>
             <Text style={[styles.dayNumber, active && styles.daySelected, cell.day === today && styles.todayNumber]}>{cell.number}</Text>
             <View style={styles.markers}>
-              {kinds.has('memo') && <View style={[styles.marker, { backgroundColor: active ? '#fff6df' : studioColors.green }]} />}
-              {kinds.has('connection') && <View style={[styles.marker, { backgroundColor: active ? '#f4c99f' : studioColors.orange }]} />}
-              {kinds.has('reflection') && <View style={[styles.marker, { backgroundColor: active ? '#d6c5f0' : '#625782' }]} />}
-              {kinds.has('work') && <View style={[styles.marker, { backgroundColor: active ? '#acd4f5' : '#325e82' }]} />}
+              {marks.map((kind) => <RecordMark key={kind} kind={kind} selected={active} />)}
             </View>
           </Pressable>;
         })}
       </View>)}
-      {(monthlyMemos + monthlyConnections + monthlyReflections + monthlyWorks > 0) && <View style={styles.summary}>
-        {[
-          { label: 'メモ', count: monthlyMemos, color: studioColors.green },
-          { label: 'つながり', count: monthlyConnections, color: studioColors.orange },
-          { label: '振り返り', count: monthlyReflections, color: '#625782' },
-          { label: '作品', count: monthlyWorks, color: '#325e82' },
-        ].filter(({ count }) => count > 0).map(({ label, count, color }) => <View key={label} style={styles.legend}>
-          <View aria-hidden style={[styles.marker, { backgroundColor: color }]} /><Text style={studioStyles.muted}>{label} {count}</Text>
+      {monthCounts.length > 0 && <View style={styles.summary}>
+        {monthCounts.map(({ kind, count }) => <View key={kind} style={styles.legend}>
+          <RecordMark kind={kind} /><Text style={studioStyles.muted}>{eventTypes[kind].label} {count}</Text>
         </View>)}
       </View>}
       {(day !== today || showLatestDay) && <View style={studioStyles.wrap}>
@@ -246,7 +249,11 @@ const styles = StyleSheet.create({
   todayNumber: { fontWeight: '800' },
   dimmed: { opacity: 0.46 },
   markers: { height: 8, flexDirection: 'row', gap: 3, alignItems: 'center' },
-  marker: { width: 4, height: 4, borderRadius: 2 },
+  marker: { width: 5, height: 5 },
+  memo: { borderRadius: 3 },
+  connection: { width: 7, height: 2, borderRadius: 1 },
+  reflection: { width: 4, height: 4, transform: [{ rotate: '45deg' }] },
+  work: { borderRadius: 1 },
   editor: { minHeight: 94 },
   timelineDay: { gap: 5, paddingBottom: 9 },
   timelineDate: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
