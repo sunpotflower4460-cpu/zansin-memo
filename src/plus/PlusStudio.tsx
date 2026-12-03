@@ -52,7 +52,8 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
   const { height } = useWindowDimensions();
   const index = React.useMemo(() => indexMap(store.seeds, store.connections), [store.connections, store.seeds]);
   const first = index.byId.get('example-0') ?? index.live[0];
-  const [tab, setTab] = React.useState<Tab>(initialDestination === 'connect' ? 'ai' : 'map');
+  const [tab, setTab] = React.useState<Tab>(initialDestination === 'connect' ? 'ai' :
+    initialDestination === 'atelier' || initialDestination === 'works' ? 'more' : 'map');
   const [guide, setGuide] = React.useState(false);
   const [navigation, setNavigation] = React.useState<MapNavigation>({ visit: { centerId: '', selectedId: '' }, history: [] });
   const [aiCenter, setAiCenter] = React.useState('');

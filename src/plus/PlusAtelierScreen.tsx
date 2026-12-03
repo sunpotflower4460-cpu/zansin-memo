@@ -1,5 +1,6 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SectionCard } from '../components/SectionCard';
 import type { GardenV3Writer, PlusCommand } from '../data/gardenV3Writer';
 import { activeDraft, adoptAtelierRevision, appendAtelierIdea, atelierExampleCurrent, changedRange, chooseAtelierBranch, forkAtelier, insertAtelierExample, materialState, movePins,
@@ -17,10 +18,12 @@ import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studi
 import type { CraftStart } from './StudioCraftBench';
 import { StudioCraftSources } from './StudioCraftSources';
 import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
+import { StudioAssemblyPreview } from './StudioPreviews';
 import { useBufferedText } from './useBufferedText';
 
 const now = () => new Date().toISOString();
-const panels = [{ id: 'draft', label: '書く' }, { id: 'materials', label: '材料' }, { id: 'versions', label: '残した版' }] as const;
+const panels = [{ id: 'draft', label: '書く', icon: 'create-outline' }, { id: 'materials', label: '材料', icon: 'layers-outline' },
+  { id: 'versions', label: '残した版', icon: 'bookmark-outline' }] as const;
 
 type Props = {
   writer: GardenV3Writer; projectId: string; onBack: () => void; advanced: boolean; canUseAdvanced: () => boolean; canUseAI: () => boolean;
@@ -52,7 +55,14 @@ export function AtelierLibrary({ store, notice, hasAccess, backLabel, onBack, on
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="アトリエ" back={{ label: backLabel, onPress: onBack }} />
     {hasAccess && <>
-      <StudioAction label="アイデアの作業台を開く" title="メモを組み合わせる" icon="construct-outline" primary onPress={onCraft} />
+      <Pressable accessibilityRole="button" accessibilityLabel="アイデアの作業台を開く" accessibilityHint="ふたつのメモを素材にして、案をつくれます"
+        testID="studio-atelier-entry" onPress={onCraft} style={({ pressed }) => [libraryStyles.workbench, pressed && studioStyles.quiet]}>
+        <View style={libraryStyles.art}><StudioAssemblyPreview large /></View>
+        <View style={libraryStyles.label}>
+          <Text style={[studioStyles.subtitle, studioStyles.grow]}>メモを組み合わせる</Text>
+          <View aria-hidden style={libraryStyles.arrow}><Ionicons name="chevron-forward" size={18} color="#fffdf6" /></View>
+        </View>
+      </Pressable>
       <StudioAction label="新しいアトリエ" title="白紙から書く" icon="create-outline" plain
         onPress={() => empty[0] ? onResume(empty[0].project.id) : onNew()} />
     </>}
@@ -337,4 +347,11 @@ const editorStyles = StyleSheet.create({
   drafting: { gap: 10 },
   paper: { minHeight: 230, fontSize: 17, lineHeight: 27, borderColor: '#dcd6c5', backgroundColor: studioColors.surface },
   material: { gap: 7, paddingBottom: 4 },
+});
+
+const libraryStyles = StyleSheet.create({
+  workbench: { padding: 10, gap: 7, borderRadius: 14, borderColor: '#b9c8b7', borderWidth: 1, backgroundColor: studioColors.surface },
+  art: { backgroundColor: '#eeeee2', borderRadius: 9, paddingVertical: 7, alignItems: 'center', justifyContent: 'center' },
+  label: { alignItems: 'center', flexDirection: 'row', gap: 8, paddingLeft: 5 },
+  arrow: { width: 30, height: 30, borderRadius: 8, backgroundColor: studioColors.green, alignItems: 'center', justifyContent: 'center' },
 });

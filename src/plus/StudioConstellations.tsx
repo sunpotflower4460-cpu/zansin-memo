@@ -105,7 +105,7 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
   onRead: (id: string, onReturn: () => void, backLabel?: string) => void; onMindMap: (id: string) => void; materials?: StudioMaterials;
 }) {
   const colors = constellationPalettes[palette];
-  const { height, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const [lens, setLens] = React.useState<'topics' | 'links'>('topics');
   const topics = lens === 'topics';
   const groups = React.useMemo(() => topics ? topicConstellations(index) : constellationGroups(index), [index, topics]);
@@ -221,7 +221,9 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
     </View>
     {!group && <>
       <StudioSegments value={lens} label="星座の集め方"
-        items={[{ id: 'topics', label: '話題', accessibilityLabel: '話題で集める' }, { id: 'links', label: '保存した線', accessibilityLabel: 'つながりで集める' }]}
+        items={[{ id: 'topics', label: '話題', accessibilityLabel: '話題で集める', preview: <StudioSkyPreview space={colors.space} /> },
+          { id: 'links', label: '保存した線', accessibilityLabel: 'つながりで集める',
+            preview: <StudioSkyPreview space={colors.space} links={[[0, 1], [1, 2]]} /> }]}
         onChange={(next) => { setLens(next); setGroupLimit(directoryPage); }} />
       <PlusInput accessibilityLabel="メモから星座を探す" placeholder="話題・メモから探す" value={query} returnKeyType="search"
         onChangeText={(value) => { setQuery(value); setGroupLimit(directoryPage); }} />
@@ -236,7 +238,8 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
           return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={label}
             accessibilityHint={`${hits?.length ?? entry.seedIds.length}件。 ${groupBasis(entry)}。 ${sample}`} onPress={() => enter(entry, hits ? query : '')}
             style={({ pressed }) => [styles.topicRow, pressed && styles.pressed]}>
-            <StudioSkyPreview count={shown.length} links={joins} space={colors.space} ink={colors.focus} light={colors.light} />
+            <StudioSkyPreview large={width >= 320 && fontScale <= 1.3} count={shown.length} links={joins}
+              space={colors.space} ink={colors.focus} light={colors.light} />
             <View style={studioStyles.grow}>
               <Text numberOfLines={2} style={styles.rowTitle}>{entry.label}</Text>
               {!topics && current && <Text style={styles.topicBasis}>今の中心を含む</Text>}
@@ -316,7 +319,7 @@ const styles = StyleSheet.create({
   heading: { paddingHorizontal: 5, gap: 3 },
   headingTitle: { fontFamily: theme.fonts.serif, color: studioColors.text, fontSize: 21, lineHeight: 28, fontWeight: '700' },
   list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule },
-  topicRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, paddingVertical: 10, paddingHorizontal: 5, minHeight: 58,
+  topicRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 5, minHeight: 58,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   rowTitle: { color: studioColors.text, fontWeight: '700', fontSize: 16, lineHeight: 22 },
   topicBasis: { color: '#3d5968', fontWeight: '600', fontSize: 12, lineHeight: 18 },

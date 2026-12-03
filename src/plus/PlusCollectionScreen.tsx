@@ -31,9 +31,11 @@ const missingWork = '開いていた作品の版を確認できません';
 type ComposerForm = { title: string; text: string; bridge: string; mode: 'weave' | 'text'; assembly?: CollectionRevision['assembly'] };
 export type ComposerDrafts = Map<string, ComposerForm>;
 
-export function PlusCollectionScreen({ writer, source, startWithAssembly, initialWorkId, onBack, canCompose, canComposeNow, comparison, backLabel, onStartDraft, composerDrafts }: {
+export function PlusCollectionScreen({ writer, source, startWithAssembly, paperExample, initialWorkId, onBack, canCompose, canComposeNow,
+  comparison, backLabel, onStartDraft, composerDrafts }: {
   writer: GardenV3Writer; source?: AtelierRevision; initialWorkId?: string; onBack: () => void; canCompose: boolean; canComposeNow: () => boolean;
-  startWithAssembly?: boolean; comparison?: boolean; backLabel?: string; onStartDraft?: () => void; composerDrafts?: ComposerDrafts;
+  startWithAssembly?: boolean; paperExample?: boolean; comparison?: boolean; backLabel?: string;
+  onStartDraft?: () => void; composerDrafts?: ComposerDrafts;
 }) {
   const store = React.useSyncExternalStore(writer.subscribe, writer.getSnapshot);
   const [composing, setComposing] = React.useState(source);
@@ -53,7 +55,8 @@ export function PlusCollectionScreen({ writer, source, startWithAssembly, initia
     setNotice('');
     setSelected({ collectionItemId: work.itemId, collectionRevisionId: work.id, scrollOffset: 0 });
   };
-  if (composing) return <Composer writer={writer} source={composing} startWithAssembly={startWithAssembly} store={store} comparison={comparison} drafts={composerDrafts}
+  if (composing) return <Composer writer={writer} source={composing} startWithAssembly={startWithAssembly} paperExample={paperExample}
+    store={store} comparison={comparison} drafts={composerDrafts}
     onCancel={source ? onBack : () => setComposing(undefined)} canCompose={canCompose} canComposeNow={canComposeNow}
     onSave={(work) => { setComposing(undefined); setChoosing(false); setFinishedId(work.id); open(work); }} />;
 
@@ -92,7 +95,7 @@ export function PlusCollectionScreen({ writer, source, startWithAssembly, initia
           return <View key={item.id} style={galleryStyles.shelf}>
             <Pressable accessibilityRole="button" accessibilityLabel="作品を開く" accessibilityHint={work.title}
               onPress={() => open(work)} style={({ pressed }) => [galleryStyles.work, pressed && studioStyles.quiet]}>
-              <StudioPaperPreview large map={isMap} strips={work.assembly?.order} bridge={Boolean(work.textSnapshot.trim())} white={work.layout?.paper === 'white'} />
+              <StudioPaperPreview large map={isMap} strips={work.assembly?.order} bridge={Boolean(work.textSnapshot.trim())} layout={work.layout} />
               <View style={studioStyles.grow}>
                 <Text style={galleryStyles.format}>{isMap ? '地図つきの紙面' : work.assembly ? '一節を綴ったカード' : 'ことばカード'}</Text>
                 <Text numberOfLines={2} style={studioStyles.subtitle}>{work.title || '題名のない作品'}</Text>
@@ -130,9 +133,10 @@ export function PlusCollectionScreen({ writer, source, startWithAssembly, initia
   </ScrollView>;
 }
 
-function Composer({ writer, store, source, startWithAssembly, onCancel, onSave, canCompose, canComposeNow, comparison, drafts }: {
+function Composer({ writer, store, source, startWithAssembly, paperExample, onCancel, onSave, canCompose, canComposeNow, comparison, drafts }: {
   writer: GardenV3Writer; store: GardenStoreV3; source: AtelierRevision; onCancel: () => void; onSave: (work: CollectionRevision) => void;
-  startWithAssembly?: boolean; canCompose: boolean; canComposeNow: () => boolean; comparison?: boolean; drafts?: ComposerDrafts;
+  startWithAssembly?: boolean; paperExample?: boolean; canCompose: boolean; canComposeNow: () => boolean;
+  comparison?: boolean; drafts?: ComposerDrafts;
 }) {
   const [initial] = React.useState<ComposerForm>(() => {
     const assembly = latestWorkAssembly(store, source);
@@ -154,9 +158,10 @@ function Composer({ writer, store, source, startWithAssembly, onCancel, onSave, 
   const passages = React.useMemo(() => suggestionId ? workAssemblyPassages(store, source, suggestionId) : [], [suggestionId, source, store]);
   const order = assembly?.order.filter((slot) => passages.some((entry) => entry.slot === slot)) ?? [];
   const [layout, setLayout] = React.useState<NonNullable<CollectionRevision['layout']>>(defaultWorkLayout);
-  const [page, setPage] = React.useState(false);
-  const [paperOptions, setPaperOptions] = React.useState(false);
-  const [chosen, setChosen] = React.useState<string[]>([]);
+  const [page, setPage] = React.useState(Boolean(paperExample && passages.length));
+  const [paperOptions, setPaperOptions] = React.useState(Boolean(paperExample));
+  const [chosen, setChosen] = React.useState<string[]>(() => paperExample
+    ? [...new Set(passages.map(({ snapshot }) => snapshot.source.ref.seedId))] : []);
   const [included, setIncluded] = React.useState<string[]>([]);
   const [search, setSearch] = React.useState('');
   const [limit, setLimit] = React.useState(16);
@@ -219,45 +224,70 @@ function Composer({ writer, store, source, startWithAssembly, onCancel, onSave, 
     </View>;
   }
 
+  const sample = { map: page, strips: weaving ? order : undefined, bridge: Boolean(bridge.trim()), layout };
   const formats = <StudioSegments label="作品のかたち" items={[
-    { id: 'card', label: 'ことばカード', preview: <StudioPaperPreview strips={weaving ? order : undefined} bridge={Boolean(bridge.trim())} /> },
+    { id: 'card', label: 'ことばカード', preview: <StudioPaperPreview {...sample} map={false} /> },
     { id: 'page', label: '地図つき', accessibilityLabel: '地図と文章の1ページ',
-      preview: <StudioPaperPreview map strips={weaving ? order : undefined} bridge={Boolean(bridge.trim())} /> },
+      preview: <StudioPaperPreview {...sample} map /> },
   ]}
     value={page ? 'page' : 'card'} onChange={(value) => setPage(value === 'page')} />;
+  const design = (!comparison || paperOptions) && <SectionCard>
+    <Heading>紙面と出典</Heading>
+    {weaving && formats}
+    <StudioSegments label="紙の色" items={[
+      { id: 'washi', label: '和紙色', preview: <StudioPaperPreview {...sample} layout={{ ...layout, paper: 'washi' }} /> },
+      { id: 'white', label: '白い紙', preview: <StudioPaperPreview {...sample} layout={{ ...layout, paper: 'white' }} /> },
+    ]} value={layout.paper} onChange={(paper) => setLayout((before) => ({ ...before, paper }))} />
+    <StudioSegments label="文字の位置" items={[
+      { id: 'start', label: '左寄せ', accessibilityLabel: '文章を左にそろえる',
+        preview: <StudioPaperPreview {...sample} layout={{ ...layout, textAlign: 'start' }} /> },
+      { id: 'center', label: '中央', accessibilityLabel: '文章を中央に置く',
+        preview: <StudioPaperPreview {...sample} layout={{ ...layout, textAlign: 'center' }} /> },
+    ]} value={layout.textAlign} onChange={(textAlign) => setLayout((before) => ({ ...before, textAlign }))} />
+    <StudioSegments label="出典の表示" items={[
+      { id: 'hidden', label: '出典なし', accessibilityLabel: '出典を紙面から外す',
+        preview: <StudioPaperPreview {...sample} layout={{ ...layout, includeSources: false }} /> },
+      { id: 'visible', label: '出典あり', accessibilityLabel: '出典を紙面に含める',
+        preview: <StudioPaperPreview {...sample} layout={{ ...layout, includeSources: true }} /> },
+    ]} value={layout.includeSources ? 'visible' : 'hidden'} onChange={(value) => setLayout((before) => ({ ...before, includeSources: value === 'visible' }))} />
+    {page && <StudioSegments label="地図の位置" items={[
+      { id: 'above', label: '図が上', accessibilityLabel: '図を文章の上に置く',
+        preview: <StudioPaperPreview {...sample} layout={{ ...layout, mapPosition: 'above' }} /> },
+      { id: 'below', label: '図が下', accessibilityLabel: '図を文章の下に置く',
+        preview: <StudioPaperPreview {...sample} layout={{ ...layout, mapPosition: 'below' }} /> },
+    ]} value={layout.mapPosition} onChange={(mapPosition) => setLayout((before) => ({ ...before, mapPosition }))} />}
+    {!weaving && source.materialSnapshotIds.map((id) => {
+      const material = store.sourceSnapshots.find((snapshot) => snapshot.id === id);
+      const state = materialState(store.seeds, material);
+      if (state === 'deleted' || state === 'missing') return <Text key={id} style={plusStyles.meta}>現在は参照できない材料</Text>;
+      return <PlusButton key={id} label={`${material?.title || '題名なし'}の当時の材料を作品に残す`} selected={included.includes(id)}
+        onPress={() => setIncluded((before) => before.includes(id) ? before.filter((value) => value !== id) : [...before, id])} />;
+    })}
+  </SectionCard>;
   return <View style={studioStyles.root}>
     <ScrollView style={studioStyles.root} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}
       automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
-      <StudioTitle title="作品をつくる" back={{ label: '作品づくりを閉じる', onPress: onCancel }} />
+      <StudioTitle title="作品をつくる" compact={comparison && width <= 350} back={{ label: '作品づくりを閉じる', onPress: onCancel }}>
+        {comparison && <Pressable accessibilityRole="button" accessibilityLabel={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'}
+          aria-expanded={paperOptions} onPress={() => setPaperOptions(!paperOptions)} testID="studio-paper-settings-trigger"
+          style={({ pressed }) => [galleryStyles.paperSettings, pressed && studioStyles.quiet]}>
+          <StudioPaperPreview {...sample} />
+          <Ionicons aria-hidden name={paperOptions ? 'chevron-up' : 'chevron-down'} size={14} color={studioColors.green} />
+        </Pressable>}
+      </StudioTitle>
       {assembly && <StudioSegments label="仕上げ方" items={[
-        { id: 'weave', label: '一節を綴る', preview: <StudioPaperPreview strips={order} bridge={Boolean(bridge.trim())} /> },
-        { id: 'text', label: '案を仕上げる', preview: <StudioPaperPreview /> },
+        { id: 'weave', label: '一節を綴る', preview: <StudioPaperPreview {...sample} strips={order} /> },
+        { id: 'text', label: '案を仕上げる', preview: <StudioPaperPreview {...sample} strips={undefined} /> },
       ]} value={mode} onChange={(value) => edit({ mode: value })} />}
       {!weaving && formats}
+      {comparison && design}
       <PlusInput accessibilityLabel="作品の題名" placeholder="題名（任意）" value={title} onChangeText={(value) => edit({ title: value })} />
       {weaving ? <StudioWorkAssembly passages={passages} order={order} bridge={bridge} onOrder={(next) => edit({ assembly: { ...assembly, order: next } })}
         onBridge={(value) => edit({ bridge: value })} />
         : <PlusInput accessibilityLabel="作品に残す文章" value={text} multiline onChangeText={(value) => edit({ text: value })} />}
       {!canCompose && <Text style={plusStyles.meta}>新しい作品の保存には利用権が必要です。入力中の文章はここで読めます。</Text>}
-      {comparison && <StudioAction label={paperOptions ? '紙面と出典を閉じる' : '紙面と出典を選ぶ'} title={paperOptions ? '設定を閉じる' : '紙面・出典'}
-        icon="options-outline" plain expanded={paperOptions} onPress={() => setPaperOptions(!paperOptions)} />}
-      {(!comparison || paperOptions) && <SectionCard>
-        <Heading>紙面と出典</Heading>
-        {weaving && formats}
-        <Actions><PlusButton label="和紙色" selected={layout.paper === 'washi'} onPress={() => setLayout({ ...layout, paper: 'washi' })} />
-          <PlusButton label="白い紙" selected={layout.paper === 'white'} onPress={() => setLayout({ ...layout, paper: 'white' })} />
-          <PlusButton label="文章を中央に置く" selected={layout.textAlign === 'center'} onPress={() => setLayout({ ...layout, textAlign: layout.textAlign === 'center' ? 'start' : 'center' })} />
-          <PlusButton label="出典を紙面に含める" selected={layout.includeSources} onPress={() => setLayout({ ...layout, includeSources: !layout.includeSources })} /></Actions>
-        {!weaving && source.materialSnapshotIds.map((id) => {
-          const material = store.sourceSnapshots.find((snapshot) => snapshot.id === id);
-          const state = materialState(store.seeds, material);
-          if (state === 'deleted' || state === 'missing') return <Text key={id} style={plusStyles.meta}>現在は参照できない材料</Text>;
-          return <PlusButton key={id} label={`${material?.title || '題名なし'}の当時の材料を作品に残す`} selected={included.includes(id)}
-            onPress={() => setIncluded((before) => before.includes(id) ? before.filter((value) => value !== id) : [...before, id])} />;
-        })}
-      </SectionCard>}
+      {!comparison && design}
       {page && <SectionCard><Heading>地図に含める種 · {chosen.length}件</Heading>
-        <PlusButton label="図を文章の下に置く" selected={layout.mapPosition === 'below'} onPress={() => setLayout({ ...layout, mapPosition: layout.mapPosition === 'below' ? 'above' : 'below' })} />
         <PlusInput accessibilityLabel="作品の地図に含める種を探す" value={search} onChangeText={(value) => { setSearch(value); setLimit(16); }} />
         {notes.slice(0, limit).map((seed) => <PlusButton key={seed.id} label={`${toSeedSnippet(seed, 42)}を図に含める`} selected={chosen.includes(seed.id)}
           onPress={() => setChosen((before) => before.includes(seed.id) ? before.filter((id) => id !== seed.id) : [...before, seed.id])} />)}
@@ -477,6 +507,8 @@ const galleryStyles = StyleSheet.create({
   work: { minHeight: 106, flexDirection: 'row', gap: 11, padding: 8, alignItems: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   format: { fontSize: 12, color: '#805844', fontWeight: '700' },
+  paperSettings: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 3, borderRadius: 9,
+    borderWidth: 1, borderColor: studioColors.rule, backgroundColor: studioColors.surface, paddingHorizontal: 4, paddingVertical: 3 },
   finishDock: { borderTopWidth: 1, borderTopColor: studioColors.rule, backgroundColor: studioColors.surface },
   dockContent: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 6 },
   completed: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5,

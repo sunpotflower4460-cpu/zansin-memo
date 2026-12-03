@@ -3,7 +3,7 @@ import * as React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { theme } from '../styles/theme';
 import { focusControl } from './PlusUI';
-import { StudioMaterialPreview, StudioPaperPreview } from './StudioPreviews';
+import { StudioAssemblyPreview, StudioPaperPreview } from './StudioPreviews';
 import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 function LibraryTile({ label, title, detail, preview, count, onPress }: {
@@ -36,10 +36,7 @@ export function StudioMore({ drafts, works, onAtelier, onCollection, onArrange, 
     <StudioTitle title="その他" />
     {(onAtelier || onCollection) && <View style={[styles.library, fontScale > 1.3 && styles.libraryStack]}>
       {onAtelier && <LibraryTile label="アトリエを開く" title="アトリエ" detail="メモから案をつくる" count={drafts} onPress={onAtelier}
-        preview={<View aria-hidden style={styles.combine}>
-          <StudioMaterialPreview slots={[0, 1]} /><Ionicons name="arrow-forward-outline" size={14} color={studioColors.green} />
-          <StudioPaperPreview strips={[0, 1]} />
-        </View>} />}
+        preview={<StudioAssemblyPreview />} />}
       {onCollection && <LibraryTile label="作品集を開く" title="作品集" detail="作品を残す・読み返す" count={works} onPress={onCollection}
         preview={<StudioPaperPreview strips={[0, 1]} bridge />} />}
     </View>}
@@ -59,7 +56,6 @@ const styles = StyleSheet.create({
     borderColor: studioColors.rule, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   tileTitle: { color: studioColors.text, fontSize: 20, lineHeight: 28, fontWeight: '700', fontFamily: theme.fonts.serif },
-  combine: { flexDirection: 'row', gap: 4, alignItems: 'center' },
   count: { color: studioColors.muted, fontSize: 12, fontWeight: '700' },
   rows: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule },
 });
