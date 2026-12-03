@@ -180,6 +180,23 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await heading('一枚から始まる日記').waitFor();
     await button('もとにした案と一節').click();
     await page.getByTestId('studio-craft-sources').getByText('写真を一枚選ぶ', { exact: true }).waitFor();
+    await button('本文・題名を編集').click();
+    const editedTitle = '散歩の便り';
+    const editedBody = '雨の音と、帰り道の写真。';
+    await page.evaluate(({ editedTitle, editedBody }) => {
+      for (const [name, value] of [['保存済み作品の題名', editedTitle], ['保存済み作品の本文', editedBody]]) {
+        const field = document.querySelector('[aria-label="' + name + '"]');
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+        field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+      }
+    }, { editedTitle, editedBody });
+    await button('書きかけを残して戻る').click();
+    await heading('一枚から始まる日記').waitFor();
+    await button('本文・題名を編集').click();
+    assert.equal(await page.getByLabel('保存済み作品の題名').inputValue(), editedTitle);
+    assert.equal(await page.getByLabel('保存済み作品の本文').inputValue(), editedBody);
+    await button('変更を保存').click();
+    await heading(editedTitle).waitFor();
     assert.deepEqual(await page.evaluate(() => ({ local: { ...localStorage }, session: { ...sessionStorage } })), savedStorage);
     await button('紹介ページに戻る').click();
     await page.waitForURL('**/#feature-works');

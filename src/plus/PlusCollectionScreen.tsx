@@ -378,6 +378,7 @@ function WorkEditor({ writer, store, work, onBack, onSave }: {
 }) {
   const draft = store.collectionDrafts.find((entry) => entry.itemId === work.itemId);
   const [notice, setNotice] = React.useState('');
+  const [saving, setSaving] = React.useState(false);
   const lock = React.useRef(false);
   const planned = React.useRef<string>(undefined);
   const buffered = useBufferedText(JSON.stringify({ title: draft?.title ?? work.title ?? '', text: draft?.text ?? work.textSnapshot }), draft?.editRevision ?? 0,
@@ -388,26 +389,35 @@ function WorkEditor({ writer, store, work, onBack, onSave }: {
         : { error: failureText(result, '下書きを保存できませんでした。入力は残っています。'), rejected: result.reason === 'rejected' };
     });
   const form = JSON.parse(buffered.text) as { title: string; text: string };
-  async function save() {
+  const saveFailure = '作品を保存できませんでした。入力は残っています。';
+  async function finish(saveVersion: boolean) {
     if (lock.current) return;
     lock.current = true;
+    setSaving(true);
+    setNotice('');
     try {
       if (!await buffered.flush()) return;
+      if (!saveVersion) { onBack(); return; }
       const latest = writer.getSnapshot().collectionDrafts.find(({ itemId }) => itemId === work.itemId);
       if (!latest) { onBack(); return; }
       planned.current ??= createId();
       const result = await writer.run(saveWorkEdit(work.itemId, work.id, latest.editRevision, planned.current, now()));
       const next = writer.getSnapshot().collectionRevisions.find(({ id }) => id === planned.current);
       if (result.ok) { if (next) onSave(next); else onBack(); }
-      else setNotice(failureText(result, '作品を保存できませんでした。入力は残っています。'));
-    } finally { lock.current = false; }
+      else setNotice(failureText(result, saveFailure));
+    } catch {
+      setNotice(saveFailure);
+    } finally { lock.current = false; setSaving(false); }
+  }
+  function edit(field: 'title' | 'text', value: string) {
+    if (!lock.current) buffered.edit((before) => JSON.stringify({ ...JSON.parse(before), [field]: value }));
   }
   return <ScrollView contentContainerStyle={plusStyles.page} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
     <Heading title>作品の文章を編集</Heading>
-    <PlusInput accessibilityLabel="保存済み作品の題名" value={form.title} onChangeText={(title) => buffered.edit(JSON.stringify({ ...form, title }))} />
-    <PlusInput accessibilityLabel="保存済み作品の本文" value={form.text} multiline onChangeText={(text) => buffered.edit(JSON.stringify({ ...form, text }))} />
-    <Actions><PlusButton label="変更を保存" primary disabled={!form.text.trim()} onPress={() => void save()} />
-      <PlusButton label="書きかけを残して戻る" onPress={() => void buffered.flush().then((ok) => { if (ok) onBack(); })} /></Actions>
+    <PlusInput accessibilityLabel="保存済み作品の題名" value={form.title} editable={!saving} onChangeText={(value) => edit('title', value)} />
+    <PlusInput accessibilityLabel="保存済み作品の本文" value={form.text} multiline editable={!saving} onChangeText={(value) => edit('text', value)} />
+    <Actions><PlusButton label="変更を保存" primary disabled={saving || !form.text.trim()} onPress={() => void finish(true)} />
+      <PlusButton label="書きかけを残して戻る" disabled={saving} onPress={() => void finish(false)} /></Actions>
     {(buffered.message || notice) && <Text accessibilityLiveRegion="polite" style={plusStyles.alert}>{buffered.message || notice}</Text>}
   </ScrollView>;
 }

@@ -110,6 +110,16 @@ test('a common word late in a long sentence is highlighted at its exact, unnorma
   assert.deepEqual(card.evidence.map(({ quote, mark }) => quote.slice(mark?.start, mark?.end)), ['ｶﾞﾗｽ', 'ガラス']);
 });
 
+test('candidate search treats a substring as a possible match and verifies the whole word', () => {
+  const first = buildSeed('first', { body: 'prototype を作ってみたい。' }, today);
+  const whole = buildSeed('whole', { body: '空白をはさんで ＰＲＯＴＯＴＹＰＥ と書いた。' }, today);
+  const longer = buildSeed('longer', { body: 'いくつもの prototypes を比較した。' }, today);
+  const store = { ...emptyStoreV3(), seeds: [first, whole, longer] };
+  const shortlist = shortlistInsights(indexMap(store.seeds, []), store, first.id)!;
+  assert.ok(shortlist.ranked.find(({ to }) => to.seed.id === whole.id)?.common.includes('prototype'));
+  assert.equal(shortlist.ranked.find(({ to }) => to.seed.id === longer.id)?.common.includes('prototype'), false);
+});
+
 test('semantic scores can surface an unrelated vocabulary pair without fabricating quotes', () => {
   const first = buildSeed('first', { body: '厳しい暑さで海面が上昇した。' }, today);
   const second = buildSeed('second', { body: '気候変動により氷河が後退する。' }, today);

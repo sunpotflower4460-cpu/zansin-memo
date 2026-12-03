@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { PanResponder, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { connectionId } from '../data/gardenModel';
 import type { StudioPlacement, StudioPreferences } from '../domain/plus/contracts';
@@ -34,6 +34,13 @@ const limit = (value: number, min: number, max: number) => Math.max(min, Math.mi
 
 function clampScale(scale: number) {
   return Math.abs(scale - 1) < 0.005 ? 1 : limit(scale, minScale, maxScale);
+}
+
+// Controls change at layout bands and zoom limits. The transform keeps the precise scale.
+function controlScale(scale: number) {
+  if (scale <= minScale || scale === 1 || scale >= maxScale) return scale;
+  if (scale < 0.72) return 0.68;
+  return scale < 1 ? 0.8 : 1.25;
 }
 
 function touchSpan(event: GestureResponderEvent) {
@@ -95,7 +102,9 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
 }) {
   const { fontScale } = useWindowDimensions();
   const [{ width, height }, setSize] = React.useState({ width: 0, height: 0 });
-  const [camera, setCamera] = React.useState(initialCamera);
+  const [viewScale, setViewScale] = React.useState(1);
+  const [translation] = React.useState(() => new Animated.ValueXY({ x: 0, y: 0 }));
+  const [magnification] = React.useState(() => new Animated.Value(1));
   const live = React.useRef(initialCamera);
   const lastFit = React.useRef(fitRequest);
   const trail = React.useRef(new Map<string, Camera>());
@@ -107,9 +116,9 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
   const colors = mapPalettes[palette];
   const branchId = branch?.id;
   const cameraKey = JSON.stringify([viewKey, center.id, branchId]);
-  const wide = camera.scale < 1 && !arrange;
+  const wide = viewScale < 1 && !arrange;
   // Reflow the overview so smaller cards keep their touch targets.
-  const overviewScale = wide ? (camera.scale >= 0.72 ? 0.8 : 0.68) : 1;
+  const overviewScale = wide ? Math.max(viewScale, 0.68) : 1;
   const showBeyond = expanded || (wide && !!groups);
   const automatic = React.useMemo(() => {
     const size = { width, height };
@@ -145,12 +154,19 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
     const x = scale > 1 ? width * (scale - 1) / 2 + 26 : 0;
     const y = scale > 1 ? height * (scale - 1) / 2 + 30 : 0;
     const next = { scale, x: limit(value.x, -x, x), y: limit(value.y, -y, y) };
+    const previous = live.current;
     live.current = next;
     const saved = trail.current;
     if (!saved.has(cameraKey) && saved.size >= 32) saved.delete(saved.keys().next().value!);
     saved.set(cameraKey, next);
-    setCamera(next);
-  }, [cameraKey, height, width]);
+    // The paper follows the gesture independently of its cards and controls.
+    if (next.x !== previous.x) translation.x.setValue(next.x);
+    if (next.y !== previous.y) translation.y.setValue(next.y);
+    const zoom = Math.max(1, scale);
+    if (zoom !== Math.max(1, previous.scale)) magnification.setValue(zoom);
+    const controls = controlScale(scale);
+    if (controls !== controlScale(previous.scale)) setViewScale(controls);
+  }, [cameraKey, height, magnification, translation, width]);
   React.useLayoutEffect(() => {
     const fit = lastFit.current !== fitRequest;
     lastFit.current = fitRequest;
@@ -173,9 +189,12 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
     return PanResponder.create({
       onStartShouldSetPanResponderCapture: () => Boolean(edit.current.arrange),
       onMoveShouldSetPanResponderCapture: (_, move) => move.numberActiveTouches > 1 || Math.abs(move.dx) + Math.abs(move.dy) > 8,
-      onPanResponderGrant: (_event, move) => {
+      onPanResponderGrant: (event, move) => {
         dragged.current = true;
-        origin = live.current; pinch = undefined; panOffset = { x: move.dx, y: move.dy };
+        origin = live.current;
+        const span = touchSpan(event);
+        pinch = span && { center: origin, ...span };
+        panOffset = { x: move.dx, y: move.dy };
         start = { x: move.x0, y: move.y0 }; cancelled = false; card = undefined;
         measureSurface();
       },
@@ -269,8 +288,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
     return groupsInView.reduce((total, { seedIds }) => total + seedIds.reduce((count, id) => count + Number(!visible.has(id)), 0), 0);
   }, [graph, groupsInView, visibleIds]);
   const hasCandidates = lines.some(({ line }) => line.suggested);
-  const moved = camera.scale !== 1 || camera.x !== 0 || camera.y !== 0;
-  const shownByFold = camera.scale > 1 ? 0 : folded?.count ?? 0;
+  const moved = viewScale !== 1;
+  const shownByFold = viewScale > 1 ? 0 : folded?.count ?? 0;
   const showMore = graph && (graph.hidden > 0 || folded) && hidden > shownByFold;
   const moreTitle = branchId ? 'この枝の続き' : groups ? '続きの枝' : 'ほかのメモ';
   return <View ref={surface} testID="studio-map-canvas" onLayout={({ nativeEvent }) => {
@@ -281,8 +300,9 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
   }}
     style={[styles.canvas, { backgroundColor: colors.art, borderColor: colors.border }]}>
     <View style={styles.gestureSurface} {...gestures.panHandlers}>
-      {graph && <View style={[StyleSheet.absoluteFill, { transform: [{ translateX: camera.x }, { translateY: camera.y }] }]}>
-        <View style={[StyleSheet.absoluteFill, { transform: [{ scale: Math.max(1, camera.scale) }] }]}>
+      {graph && <Animated.View style={[StyleSheet.absoluteFill, { transform: [
+        { translateX: translation.x }, { translateY: translation.y }, { scale: magnification },
+      ] }]}>
           <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFill}>
             <Svg height={height} width={width}>
               {folded && <Path d={pathFor({ a: folded.anchor, b: folded.slot })} fill="none" stroke={colors.line} strokeWidth={2} strokeLinecap="round" />}
@@ -348,8 +368,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
               <Text maxFontSizeMultiplier={1.18} style={[styles.moreCount, { color: colors.ink }]}>+{folded.count}</Text></View>
             <Text maxFontSizeMultiplier={1.15} numberOfLines={2} style={[styles.bundleText, { color: colors.ink }]}>{folded.group.title}</Text>
           </Pressable>}
-        </View>
-      </View>}
+      </Animated.View>}
     </View>
     <View pointerEvents="box-none" style={styles.top}>
       <View pointerEvents="box-none" style={styles.topLeading}>
@@ -392,8 +411,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
         <Text style={[styles.keyText, { color: colors.ink }]}>未保存の候補</Text>
       </View>}
       <View style={[styles.controls, { backgroundColor: colors.node, borderColor: colors.border }]}>
-        <IconButton label="地図を縮小" icon="remove" color={colors.ink} background="transparent" disabled={camera.scale <= minScale} onPress={() => zoom(1 / 1.25)} />
-        <IconButton label="地図を拡大" icon="add" color={colors.ink} background="transparent" disabled={camera.scale >= maxScale} onPress={() => zoom(1.25)} />
+        <IconButton label="地図を縮小" icon="remove" color={colors.ink} background="transparent" disabled={viewScale <= minScale} onPress={() => zoom(1 / 1.25)} />
+        <IconButton label="地図を拡大" icon="add" color={colors.ink} background="transparent" disabled={viewScale >= maxScale} onPress={() => zoom(1.25)} />
         {moved && <IconButton label="地図を画面に合わせる" icon="scan-outline" color={colors.ink} background="transparent" onPress={() => set(initialCamera)} />}
         {fullScreen && <IconButton label={fullScreen.label} icon={fullScreen.active ? 'contract-outline' : 'expand-outline'} color={colors.ink}
           background="transparent" onPress={fullScreen.onPress} />}

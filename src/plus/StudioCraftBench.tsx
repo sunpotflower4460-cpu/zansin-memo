@@ -8,6 +8,7 @@ import { composeCraft, craftDrawOptions, craftExcerpts, craftPart, craftRecipes,
 import { requirePlusAccess } from '../domain/plus/entitlements';
 import { indexMap } from '../domain/plus/map';
 import { readSource, textDigest, validTextRange } from '../domain/plus/sources';
+import { triggerLightFeedback } from '../utils/feedback';
 import { createId } from '../utils/ids';
 import { normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { failureText } from '../utils/failureText';
@@ -78,6 +79,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
   [index.live, parts, picking, search, slot]);
 
   function update(next: CraftPart[]) {
+    triggerLightFeedback();
     setDraws({}); setDeckOpen(false); setDetail(undefined); setNotice(''); setParts(next); setSlot(undefined); Keyboard.dismiss();
   }
   function selectSlot(i: number) {

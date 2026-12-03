@@ -15,8 +15,16 @@ export function useStudioSuggestions(store: GardenStoreV3, index: MapIndex, cent
   const [errorFor, setErrorFor] = React.useState<string>();
   const requested = React.useRef(false);
   const { permissions, connections, proposalSuppressions } = store;
-  const shortlist = React.useMemo(() => active ? shortlistInsights(index, { permissions, connections, proposalSuppressions }, centerId) : undefined,
-    [active, centerId, connections, index, permissions, proposalSuppressions]);
+  const source = React.useMemo(() => ({ index, centerId, permissions, connections, proposalSuppressions }),
+    [centerId, connections, index, permissions, proposalSuppressions]);
+  const lastShortlist = React.useRef<{ source: typeof source; value: ReturnType<typeof shortlistInsights> }>(undefined);
+  const shortlist = React.useMemo(() => {
+    if (!active) return undefined;
+    if (lastShortlist.current?.source !== source) {
+      lastShortlist.current = { source, value: shortlistInsights(source.index, source, source.centerId) };
+    }
+    return lastShortlist.current.value;
+  }, [active, source]);
   const matched = useModel && analysis?.shortlist === shortlist && analysis?.retry === retry ? analysis.result : undefined;
   const suggestions = React.useMemo(() => shortlist ? rankInsights(shortlist, matched?.scores) : noSuggestions, [matched, shortlist]);
   React.useEffect(() => {

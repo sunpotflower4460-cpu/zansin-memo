@@ -32,10 +32,23 @@ const segmenter = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'func
   ? new Intl.Segmenter('ja', { granularity: 'word' }) : undefined;
 const graphemes = segmenter ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : undefined;
 
-function words(text: string): Set<string> {
-  const tokens = segmenter ? [...segmenter.segment(text)].filter((part) => part.isWordLike).map((part) => part.segment)
-    : text.match(/[a-z][a-z0-9-]+|[\p{Script=Han}\p{Script=Katakana}ー]{2,}/gu) ?? [];
-  return new Set(tokens.filter((token) => /[a-z]{3,}|[\p{Script=Han}\p{Script=Katakana}ー]{2,}/u.test(token) && !linkWords.has(token)));
+function words(text: string, expected?: ReadonlySet<string>): Set<string> {
+  const found = new Set<string>();
+  if (expected?.size === 0) return found;
+  const keep = (token: string) => expected ? expected.has(token)
+    : /[a-z]{3,}|[\p{Script=Han}\p{Script=Katakana}ー]{2,}/u.test(token) && !linkWords.has(token);
+  if (segmenter) {
+    for (const { segment, isWordLike } of segmenter.segment(text)) {
+      if (!isWordLike || !keep(segment)) continue;
+      found.add(segment);
+      if (found.size === expected?.size) break;
+    }
+  } else {
+    for (const token of text.match(/[a-z][a-z0-9-]+|[\p{Script=Han}\p{Script=Katakana}ー]{2,}/gu) ?? []) {
+      if (keep(token)) found.add(token);
+    }
+  }
+  return found;
 }
 
 function noteText(seed: Seed): string {
@@ -66,7 +79,7 @@ function computeFeatures(seed: Seed) {
   const text = noteText(seed);
   const normalized = normalizeSearchText(text);
   return {
-    seed, text, words: words(normalized), topics: themes.filter(([, pattern]) => pattern.test(normalized)).map(([label]) => label),
+    seed, text, normalized, topics: themes.filter(([, pattern]) => pattern.test(normalized)).map(([label]) => label),
     intent: intention.test(text), example: example.test(text),
   };
 }
@@ -96,10 +109,18 @@ export function shortlistInsights(index: MapIndex, store: Pick<GardenStoreV3, 'p
   }
   const pool = index.live.filter((seed) => seed.id !== source.id && !blockedIds.has(seed.id) &&
     !blockedPairs.has(connectionId(source.id, seed.id)) && seed.body.trim().length >= 4).map(features);
+  const sourceWords = words(from.normalized);
+  const terms = [...sourceWords];
   const frequency = new Map<string, number>();
-  for (const entry of pool) for (const term of entry.words) frequency.set(term, (frequency.get(term) ?? 0) + 1);
-  const scored = pool.map((to) => {
-    const common = [...from.words].filter((term) => to.words.has(term));
+  const matches = pool.map((to) => {
+    // A substring is only a prefilter. The same tokenizer still verifies word boundaries.
+    const expected = terms.length <= 24 ? new Set(terms.filter((term) => to.normalized.includes(term))) : sourceWords;
+    const vocabulary = words(to.normalized, expected);
+    const common = terms.filter((term) => vocabulary.has(term));
+    for (const term of common) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+    return { to, common };
+  });
+  const scored = matches.map(({ to, common }) => {
     common.sort((a, b) => frequency.get(a)! - frequency.get(b)! || b.length - a.length);
     const topics = from.topics.filter((topic) => to.topics.includes(topic));
     const direction = (from.intent && to.example) || (to.intent && from.example);

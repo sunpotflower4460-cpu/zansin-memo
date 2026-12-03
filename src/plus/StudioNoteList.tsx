@@ -3,7 +3,7 @@ import * as React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { MapIndex } from '../domain/plus/map';
 import type { Seed } from '../domain/types';
-import { buildMatchExcerpt, matchesSearch, normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
+import { buildMatchExcerpt, normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
 import { PlusInput, buttonSelectionProps, focusControl } from './PlusUI';
 import { IconButton, studioColors, studioStyles } from './StudioUI';
 
@@ -32,32 +32,36 @@ function ResultOriginal({ seed, onRead }: { seed: Seed; onRead: ReadResult }) {
   </Pressable>;
 }
 
-export function StudioNoteList({ index, selected, onPick, scope, details, hint, centersOnPick, onRead, recent, mapLabel, browse }: {
+export function StudioNoteList({ index, selected, onPick, scope, details, hint, centersOnPick, onRead, recent, mapLabel, browse, autoFocus }: {
   index: MapIndex; selected: string; onPick: (id: string) => void; scope?: readonly string[];
   details?: ReadonlyMap<string, string>; hint?: string; centersOnPick?: (id: string) => boolean; onRead?: ReadResult; mapLabel?: string;
-  recent?: readonly { seed: Seed; onPress: () => void }[]; browse?: React.ReactNode;
+  recent?: readonly { seed: Seed; onPress: () => void }[]; browse?: React.ReactNode; autoFocus?: boolean;
 }) {
   const [term, setTerm] = React.useState('');
   const [page, setPage] = React.useState(0);
   const query = normalizeSearchText(term.trim());
+  const searching = Boolean(query);
   const browsing = !!browse && !query;
   const highlightMatches = Boolean(onRead || mapLabel);
-  const candidates = React.useMemo(() => (scope ? scope.flatMap((id) => index.byId.get(id) ?? []) : index.live)
-    .map((seed) => ({ seed, text: searchableText(seed) })), [index, scope]);
+  const candidates = React.useMemo(() => scope ? scope.flatMap((id) => index.byId.get(id) ?? []) : index.live, [index, scope]);
+  // Opening the list only needs its first rows. Read the full texts when a query is entered.
+  const documents = React.useMemo(() => searching ? candidates.map((seed) => ({ seed, text: searchableText(seed),
+    title: normalizeSearchText(seed.title ?? ''), detail: normalizeSearchText(details?.get(seed.id) ?? '') })) : [],
+  [candidates, details, searching]);
   const list = React.useMemo(() => {
     if (!query) return candidates;
-    const found = candidates.filter(({ seed, text }) => text.includes(query) || matchesSearch(details?.get(seed.id) ?? '', query));
-    if (!highlightMatches) return found;
-    return found.sort(({ seed: a }, { seed: b }) => Number(matchesSearch(b.title ?? '', query)) -
-      Number(matchesSearch(a.title ?? '', query)) || b.updatedAt.localeCompare(a.updatedAt));
-  }, [candidates, details, highlightMatches, query]);
+    const found = documents.filter(({ text, detail }) => text.includes(query) || detail.includes(query));
+    if (highlightMatches) found.sort((a, b) => Number(b.title.includes(query)) - Number(a.title.includes(query)) ||
+      b.seed.updatedAt.localeCompare(a.seed.updatedAt));
+    return found.map(({ seed }) => seed);
+  }, [candidates, documents, highlightMatches, query]);
   const shown = Math.min(page, Math.max(0, Math.ceil(list.length / pageSize) - 1));
   function changeTerm(value: string) { setPage(0); setTerm(value); }
 
   return <View style={styles.list}>
     <View style={styles.searchRow}>
       <PlusInput accessibilityLabel="地図のメモを探す" placeholder="題名・本文・カテゴリで検索"
-        value={term} onChangeText={changeTerm} returnKeyType="search" style={studioStyles.grow} />
+        value={term} onChangeText={changeTerm} returnKeyType="search" autoFocus={autoFocus} style={studioStyles.grow} />
       {!!term && <IconButton label="検索語を消す" icon="close-circle-outline" onPress={() => changeTerm('')} />}
     </View>
     {!query && !!recent?.length && <View style={styles.recent}>
@@ -74,7 +78,7 @@ export function StudioNoteList({ index, selected, onPick, scope, details, hint, 
     {highlightMatches && !!query && list.length > 0 && <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>{list.length}件の検索結果</Text>}
     {browse && <View style={!browsing && styles.hidden}>{browse}</View>}
     {!browsing && !list.length && <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>一致するメモがありません。</Text>}
-    {!browsing && list.slice(shown * pageSize, (shown + 1) * pageSize).map(({ seed }) => {
+    {!browsing && list.slice(shown * pageSize, (shown + 1) * pageSize).map((seed) => {
       const title = toSeedSnippet(seed, 55);
       const detail = details?.get(seed.id);
       const excerpt = highlightMatches && query ? buildMatchExcerpt(seed, query) : undefined;
