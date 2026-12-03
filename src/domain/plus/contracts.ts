@@ -143,9 +143,12 @@ const mapSnapshot = object({
   nodes: z.array(object({ seedId: id, labelSnapshot: text, sourceSnapshotId: id })),
   confirmedConnections: z.array(object({ id, aSeedId: id, bSeedId: id, noteSnapshot: text.optional() })),
 });
+const workAssembly = object({ suggestionId: id, order: z.array(count.max(2)).min(2).max(3) })
+  .refine(({ order }) => new Set(order).size === order.length);
 const collectionFields = {
   id, itemId: id, previousRevisionId: id.optional(), styleVersion: count.min(1), outputSpecVersion: count.min(1), title: text.optional(),
   textSnapshot: text, atelierRevisionId: id.optional(), synthesisRef: sourceVersion.optional(), materialSnapshotIds: ids, lineage, savedAt: time,
+  assembly: workAssembly.optional(),
   layout: object({
     paper: z.enum(['washi', 'white']), textAlign: z.enum(['start', 'center']),
     mapPosition: z.enum(['above', 'below']), includeSources: z.boolean(),

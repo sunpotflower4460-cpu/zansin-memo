@@ -1,24 +1,52 @@
 import type { PlusCommand } from '../../data/gardenV3Writer';
-import { captureMaterial, materialState } from './atelier';
-import type { CollectionReturnContext, CollectionRevision, GardenStoreV3, MapView, SourceSnapshot } from './contracts';
+import { captureMaterial, materialState, readCraftEvidence } from './atelier';
+import type { AtelierRevision, CollectionReturnContext, CollectionRevision, GardenStoreV3, MapView, SourceSnapshot } from './contracts';
 import { indexMap, mapGroups, mapInScope, placeMap } from './map';
 import { mergeLineage, readSource } from './sources';
 
 export const defaultWorkLayout = { paper: 'washi', textAlign: 'start', mapPosition: 'above', includeSources: false } as const;
 type Layout = NonNullable<CollectionRevision['layout']>;
+type Assembly = NonNullable<CollectionRevision['assembly']>;
 export const workFormat = (revision: CollectionRevision) => revision.kind === 'word_card' ? 'png' : 'pdf';
+
+export function workAssemblyPassages(store: GardenStoreV3, source: AtelierRevision | undefined, suggestionId: string) {
+  if (!source?.insertedSuggestionIds.includes(suggestionId)) return [];
+  const suggestion = store.atelierSuggestions.find((entry) => entry.id === suggestionId && entry.craft?.recipe &&
+    entry.projectId === source.projectId && entry.decision === 'inserted');
+  return suggestion?.evidence.slice(0, 3).flatMap((entry, slot) => {
+    const passage = readCraftEvidence(store, entry);
+    return passage && source.materialSnapshotIds.includes(passage.snapshot.id) ? [{ ...passage, slot }] : [];
+  }) ?? [];
+}
+
+export function latestWorkAssembly(store: GardenStoreV3, source: AtelierRevision): Assembly | undefined {
+  for (const suggestionId of [...source.insertedSuggestionIds].reverse()) {
+    const order = workAssemblyPassages(store, source, suggestionId).map(({ slot }) => slot);
+    if (order.length >= 2 && order.length <= 3) return { suggestionId, order };
+  }
+}
 
 export function createCollectionWork(args: {
   itemId: string; revisionId: string; atelierRevisionId: string; title?: string; text: string; at: string; layout: Layout;
-  materialSnapshotIds: string[];
+  materialSnapshotIds: string[]; assembly?: Assembly;
   map?: { nodes: Array<{ seedId: string; snapshotId: string }>; positions?: MapView['positions']; viewId?: string };
 }): PlusCommand {
   return { id: `collection:${args.itemId}`, apply: (store) => {
     if (store.collectionItems.some(({ id }) => id === args.itemId)) return store;
     if (store.collectionRevisions.some(({ id }) => id === args.revisionId)) return { rejected: '作品の版を確認できません' };
     const source = store.atelierRevisions.find(({ id }) => id === args.atelierRevisionId);
-    if (!source || !args.text.trim()) return { rejected: '作品に残す言葉を選んでください' };
-    const materialSnapshotIds = [...new Set(args.materialSnapshotIds)];
+    const { assembly } = args;
+    if (!source || (!assembly && !args.text.trim())) return { rejected: '作品に残す言葉を選んでください' };
+    const writtenMaterials = [...args.materialSnapshotIds];
+    if (assembly) {
+      const available = new Map(workAssemblyPassages(store, source, assembly.suggestionId).map((part) => [part.slot, part.snapshot.id]));
+      const selected = assembly.order.map((slot) => available.get(slot));
+      if (selected.length < 2 || selected.length > 3 || new Set(selected).size !== selected.length || selected.some((id) => id === undefined)) {
+        return { rejected: '紙面に綴る一節を選び直してください' };
+      }
+      writtenMaterials.push(...selected.filter((id): id is string => id !== undefined));
+    }
+    const materialSnapshotIds = [...new Set(writtenMaterials)];
     if (materialSnapshotIds.some((id) => !source.materialSnapshotIds.includes(id) ||
         ['missing', 'deleted'].includes(materialState(store.seeds, store.sourceSnapshots.find((entry) => entry.id === id))))) {
       return { rejected: '作品に含める材料を選び直してください' };
@@ -48,7 +76,8 @@ export function createCollectionWork(args: {
     }
     const revision = {
       id: args.revisionId, itemId: args.itemId, title: args.title?.trim() || undefined, textSnapshot: args.text, atelierRevisionId: source.id,
-      materialSnapshotIds, layout: args.layout, styleVersion: 1, outputSpecVersion: 1, lineage: mergeLineage(...lineage), savedAt: args.at,
+      materialSnapshotIds, layout: args.layout, ...(assembly && { assembly }), styleVersion: 1, outputSpecVersion: 1,
+      lineage: mergeLineage(...lineage), savedAt: args.at,
     };
     const work: CollectionRevision = mapSnapshot ? { ...revision, kind: 'map_and_text_page', templateId: 'map_text_v1', mapSnapshot }
       : { ...revision, kind: 'word_card', templateId: 'word_card_v1' };
@@ -76,7 +105,7 @@ export function saveWorkEdit(itemId: string, base: string, expected: number, id:
     const draft = store.collectionDrafts.find((entry) => entry.itemId === itemId);
     const work = store.collectionRevisions.find((entry) => entry.id === base && entry.itemId === itemId);
     if (!draft || !work || item?.currentRevisionId !== base || draft.baseCollectionRevisionId !== base || draft.editRevision !== expected) return { rejected: '編集内容を確認してください' };
-    if (!draft.text.trim()) return { rejected: '作品の本文を入力してください' };
+    if (!work.assembly && !draft.text.trim()) return { rejected: '作品の本文を入力してください' };
     const collectionDrafts = store.collectionDrafts.filter((entry) => entry !== draft);
     const title = draft.title?.trim() || undefined;
     if (work.textSnapshot === draft.text && work.title === title) return { ...store, collectionDrafts };
@@ -115,18 +144,33 @@ export function workContent(store: GardenStoreV3, work: CollectionRevision) {
   const byId = new Map(store.sourceSnapshots.map((snapshot) => [snapshot.id, snapshot]));
   const all = work.materialSnapshotIds.map((id) => byId.get(id));
   const materials = all.filter((snapshot): snapshot is SourceSnapshot => Boolean(snapshot && readSource(store.seeds, snapshot.source.ref, true)));
+  const layout = work.layout ?? defaultWorkLayout;
+  const paragraph = { kind: 'text' as const, text: work.textSnapshot };
+  const assembly = work.assembly;
+  const source = assembly && store.atelierRevisions.find(({ id }) => id === work.atelierRevisionId);
+  const available = assembly && new Map(workAssemblyPassages(store, source, assembly.suggestionId)
+    .filter(({ snapshot }) => work.materialSnapshotIds.includes(snapshot.id)).map((part) => [part.slot, part]));
+  const passages = assembly?.order.map((slot) => {
+    const part = available?.get(slot);
+    return part && { kind: 'excerpt' as const, slot, text: part.quote, title: part.snapshot.title };
+  });
+  const body = passages ? [passages[0], ...(paragraph.text.trim() ? [paragraph] : []), ...passages.slice(1)]
+    .filter((entry) => entry !== undefined) : [paragraph];
+  const citations = layout.includeSources && !assembly ? materials : [];
   const map = work.kind === 'map_and_text_page' ? work.mapSnapshot : undefined;
   const nodes = map?.nodes.filter((node) => live.has(node.seedId) && byId.has(node.sourceSnapshotId)) ?? [];
   const present = new Set(nodes.map(({ seedId }) => seedId));
   const references = new Set([...work.lineage.rootSeedIds, ...all.flatMap((entry) => entry ? [entry.source.ref.seedId] : []), ...(map?.nodes.map(({ seedId }) => seedId) ?? [])]);
   const hidden = [...references].filter((id) => !live.has(id));
-  return { work, layout: work.layout ?? defaultWorkLayout, materials, hidden, missingMaterials: all.length - materials.length,
+  return { work, layout, body, citations, materials, hidden, missingMaterials: all.length - materials.length,
+    missingPassages: passages?.filter((part) => !part).length ?? 0,
     diagram: map && { nodes, positions: map.positions, lines: map.confirmedConnections.filter((line) => present.has(line.aSeedId) && present.has(line.bSeedId)) } };
 }
 export type WorkContent = ReturnType<typeof workContent>;
 
 export function workOutputKey(content: WorkContent): string {
-  return JSON.stringify([content.work.id, content.hidden, content.materials.map(({ id }) => id), content.diagram?.nodes.map(({ seedId }) => seedId)]);
+  return JSON.stringify([content.work.id, content.hidden, content.materials.map(({ id }) => id),
+    content.diagram?.nodes.map(({ seedId }) => seedId), content.work.assembly && content.body]);
 }
 
 export function recordWorkOutput(id: string, work: CollectionRevision, at: string, outputKey: string): PlusCommand {
@@ -140,6 +184,7 @@ export function recordWorkOutput(id: string, work: CollectionRevision, at: strin
 }
 
 export function workText(content: WorkContent): string {
-  return [content.work.title, content.work.textSnapshot,
-    ...(content.layout.includeSources ? content.materials.map((source) => [source.title, source.text].filter(Boolean).join('\n')) : [])].filter(Boolean).join('\n\n');
+  return [content.work.title, ...content.body.map((entry) => entry.kind === 'excerpt' && content.layout.includeSources && entry.title
+    ? `${entry.text}\n${entry.title}` : entry.text),
+  ...content.citations.map((source) => [source.title, source.text].filter(Boolean).join('\n'))].filter(Boolean).join('\n\n');
 }

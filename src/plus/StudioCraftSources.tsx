@@ -2,13 +2,13 @@ import * as React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { readCraftEvidence } from '../domain/plus/atelier';
-import type { GardenStoreV3 } from '../domain/plus/contracts';
+import type { CollectionRevision, GardenStoreV3 } from '../domain/plus/contracts';
 import { craftRoles } from '../domain/plus/craft';
 import { buttonSelectionProps } from './PlusUI';
 import { craftMaterialMarks, craftRecipeMarks, StudioCraftMark } from './StudioCraftVisuals';
 import { StudioAction, studioColors, studioStyles } from './StudioUI';
 
-type Ingredient = { title?: string; quote?: string; use?: string; changed?: boolean };
+type Ingredient = { title?: string; quote?: string; use?: string; changed?: boolean; slot?: number };
 
 export function StudioCraftEvidence({ ingredients }: { ingredients: Ingredient[] }) {
   const [selected, setSelected] = React.useState(0);
@@ -16,13 +16,14 @@ export function StudioCraftEvidence({ ingredients }: { ingredients: Ingredient[]
   const stacked = fontScale > 1.35 || width < 310;
   const active = selected < ingredients.length ? selected : 0;
   const ingredient = ingredients[active];
-  const mark = craftMaterialMarks[active] ?? craftMaterialMarks[0];
+  const mark = craftMaterialMarks[ingredient?.slot ?? active] ?? craftMaterialMarks[0];
   if (!ingredient) return null;
   return <View style={styles.stack}>
     <View style={stacked ? styles.stack : styles.tabs}>
-      {ingredients.map(({ title, quote }, i) => {
-        const appearance = craftMaterialMarks[i] ?? craftMaterialMarks[0];
-        const role = craftRoles[i] ?? '素材';
+      {ingredients.map(({ title, quote, slot }, i) => {
+        const roleIndex = slot ?? i;
+        const appearance = craftMaterialMarks[roleIndex] ?? craftMaterialMarks[0];
+        const role = craftRoles[roleIndex] ?? '素材';
         const name = quote ? title || '題名のないメモ' : '参照できない素材';
         return <Pressable key={i} accessibilityRole="button" accessibilityLabel={`${role}。${name}`} {...buttonSelectionProps(i === active)}
           onPress={() => setSelected(i)} style={({ pressed }) => [styles.tab, stacked && styles.stackedTab,
@@ -46,30 +47,34 @@ export function StudioCraftEvidence({ ingredients }: { ingredients: Ingredient[]
   </View>;
 }
 
-export function StudioCraftSources({ store, ids, label = '作業台で使った一節' }: {
-  store: GardenStoreV3; ids: readonly string[]; label?: string;
+export function StudioCraftSources({ store, ids, assembly, label = '作業台で使った一節' }: {
+  store: GardenStoreV3; ids: readonly string[]; label?: string; assembly?: CollectionRevision['assembly'];
 }) {
   const [open, setOpen] = React.useState(false);
   const selected = new Set(ids);
-  const suggestions = store.atelierSuggestions.filter((entry) => entry.craft && selected.has(entry.id));
+  const suggestions = store.atelierSuggestions.filter((entry) => entry.craft && selected.has(entry.id) && (!assembly || assembly.suggestionId === entry.id));
   if (!suggestions.length) return null;
   const hasMaterials = suggestions.some((entry) => entry.evidence.length > 0);
   return <View style={styles.stack} testID="studio-craft-sources">
-    <StudioAction label={hasMaterials ? label : 'もとにしたAIの案'} title={hasMaterials ? '使った素材' : 'もとにしたAIの案'}
+    <StudioAction label={assembly ? '紙面に綴った一節' : hasMaterials ? label : 'もとにしたAIの案'}
+      title={assembly ? '紙面の素材' : hasMaterials ? '使った素材' : 'もとにしたAIの案'}
       icon={open ? 'chevron-up' : 'layers-outline'} expanded={open} onPress={() => setOpen(!open)} />
     {open && suggestions.map((entry) => {
       const craft = entry.craft!;
       const ai = craft.generator === 'on_device';
-      const ingredients = entry.evidence.map((item, i) => {
+      const order = assembly?.order ?? entry.evidence.map((_, slot) => slot);
+      const ingredients = order.map((slot) => {
+        const item = entry.evidence[slot];
+        if (!item) return { slot };
         const excerpt = readCraftEvidence(store, item);
-        return { title: excerpt?.snapshot.title, quote: excerpt?.quote, changed: excerpt?.state === 'changed', use: craft.uses?.[i] };
+        return { title: excerpt?.snapshot.title, quote: excerpt?.quote, changed: excerpt?.state === 'changed', use: assembly ? undefined : craft.uses?.[slot], slot };
       });
       return <View key={entry.id} style={studioStyles.card}>
-        <View style={studioStyles.row}>
+        {!assembly && <View style={studioStyles.row}>
           <StudioCraftMark icon={craft.recipe && !ai ? craftRecipeMarks[craft.recipe].icon : 'sparkles-outline'} size={34} />
           <Text accessibilityRole="header" style={[studioStyles.subtitle, studioStyles.grow]}>{craft.title}</Text>
-        </View>
-        {ai && <Text style={studioStyles.muted}>{craft.recipe ? '端末内AIに渡した一節' : '下書きから引いた端末内AIの案'}</Text>}
+        </View>}
+        {!assembly && ai && <Text style={studioStyles.muted}>{craft.recipe ? '端末内AIに渡した一節' : '下書きから引いた端末内AIの案'}</Text>}
         {ingredients.length > 0 && <StudioCraftEvidence ingredients={ingredients} />}
       </View>;
     })}

@@ -16,7 +16,7 @@ import { PlusInput, buttonSelectionProps } from './PlusUI';
 import { StudioCraftEvidence } from './StudioCraftSources';
 import { craftMaterialMarks, craftRecipeMarks, StudioCraftFlow, StudioCraftMark } from './StudioCraftVisuals';
 import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
-import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
+import { IconButton, StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 export type CraftStart = { seedIds: string[]; excerpts?: CraftExcerpt[]; target?: DraftTarget };
 type Props = {
@@ -81,6 +81,11 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
   function update(next: CraftPart[]) {
     triggerLightFeedback();
     setDraws({}); setDeckOpen(false); setDetail(undefined); setNotice(''); setParts(next); setSlot(undefined); Keyboard.dismiss();
+  }
+  function swapParts(first: number, second: number) {
+    const next = [...parts];
+    [next[first], next[second]] = [next[second], next[first]];
+    update(next);
   }
   function selectSlot(i: number) {
     setSlot(i); setPicking(!current[i]); setQuery(''); setLimit(12); setNotice('');
@@ -161,7 +166,8 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
         style={[studioStyles.card, item === parts[slot] && styles.chosen]}><Text style={studioStyles.text}>{item.quote}</Text></Pressable>)}
       {excerpts.length > limit && <StudioAction label="さらに一節を表示" onPress={() => setLimit(limit + 12)} />}
       <View style={studioStyles.wrap}>
-        {slot > 0 && <StudioAction label="きっかけの位置に移す" icon="swap-horizontal" onPress={() => update([parts[slot], ...parts.filter((_, i) => i !== slot)])} />}
+        {slot > 0 && <StudioAction label="素材を一つ前へ" icon="arrow-up" onPress={() => swapParts(slot, slot - 1)} />}
+        {slot < parts.length - 1 && <StudioAction label="素材を一つ後ろへ" icon="arrow-down" onPress={() => swapParts(slot, slot + 1)} />}
         <StudioAction label="別のメモに入れ替える" onPress={() => { setLimit(12); setPicking(true); }} />
         <StudioAction label="この素材を外す" onPress={() => update(parts.filter((_, i) => i !== slot))} />
       </View>
@@ -177,19 +183,26 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
           const note = current[i];
           const disabled = busy || i > parts.length;
           const mark = craftMaterialMarks[i];
+          const optional = i === 2 && !part && parts.length === 2 && !stacked;
           const title = note ? toSeedSnippet(note, 40) : part ? '選び直す' : undefined;
           return <React.Fragment key={role}>
-            {i > 0 && !stacked && <View style={styles.plus} aria-hidden><Ionicons name="add" size={13} color={studioColors.muted} /></View>}
+            {i === 1 && parts.length >= 2 ? <View style={styles.joint}>
+              <IconButton label="最初の2枚を入れ替える" icon={stacked ? 'swap-vertical-outline' : 'swap-horizontal-outline'}
+                background="#fbf7e9" disabled={busy || stale} onPress={() => swapParts(0, 1)} />
+            </View> : i > 0 && !stacked && !optional && <View style={styles.joint} aria-hidden><Ionicons name="add" size={13} color={studioColors.muted} /></View>}
             <Pressable accessibilityRole="button" disabled={disabled} accessibilityState={{ disabled }}
-              accessibilityLabel={part ? `${role}の素材を編集` : `${role}にメモを置く`} accessibilityHint={title}
+              accessibilityLabel={part ? `${role}の素材を編集` : `${role}にメモを置く`} accessibilityHint={note ? `${title}。${part.quote}` : title}
               style={({ pressed }) => [styles.slot, stacked && styles.stackedTile, compact && styles.compactSlot, { borderColor: mark.border },
-                part && { backgroundColor: mark.fill, borderStyle: 'solid' }, (disabled || pressed) && studioStyles.quiet]} onPress={() => selectSlot(i)}>
-              <StudioCraftMark {...mark} icon={part ? mark.icon : 'add'} size={compact ? 28 : 34} />
-              <View style={[styles.tileCopy, stacked && styles.stackedCopy]}>
+                optional && [styles.extraSlot, compact && styles.compactExtraSlot], part && [styles.filledSlot, { backgroundColor: mark.fill }],
+                (disabled || pressed) && studioStyles.quiet]} onPress={() => selectSlot(i)}>
+              <View style={[styles.slotLabel, (optional || (compact && !part)) && styles.addSlotLabel]}>
+                {(!compact || !part) && <Ionicons aria-hidden name={part ? mark.icon : 'add'} size={15} color={mark.ink} />}
                 <Text style={[styles.smallLabel, { color: mark.ink }]}>{role}</Text>
-                {title && <Text numberOfLines={stacked ? undefined : 2}
-                  style={[styles.tileTitle, compact && styles.compactTitle, stacked && styles.leftAligned]}>{title}</Text>}
               </View>
+              {title && <View style={[styles.tileCopy, stacked && styles.stackedCopy]}>
+                <Text numberOfLines={stacked ? undefined : 1} style={[styles.tileTitle, compact && styles.compactTitle, stacked && styles.leftAligned]}>{title}</Text>
+                {note && <Text numberOfLines={2} style={styles.tileQuote}>{part.quote}</Text>}
+              </View>}
             </Pressable>
           </React.Fragment>;
         })}</View>
@@ -267,14 +280,20 @@ const styles = StyleSheet.create({
   content: { gap: 9 },
   compactContent: { gap: 6 },
   stack: { gap: 7 },
-  board: { backgroundColor: '#edeee4', borderColor: '#d8ddcf', borderWidth: 1, borderRadius: 16, padding: 9, gap: 6 },
+  board: { backgroundColor: '#efebdf', borderColor: '#e0d8c6', borderWidth: 1, borderRadius: 16, padding: 9, gap: 6 },
   compactBoard: { padding: 6 },
   columns: { flexDirection: 'row', gap: 2 },
-  plus: { justifyContent: 'center' },
+  joint: { justifyContent: 'center', alignItems: 'center' },
   slot: { flex: 1, minWidth: 0, minHeight: 90, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed',
-    backgroundColor: '#faf8f0', padding: 5, gap: 3, alignItems: 'center', justifyContent: 'center' },
+    backgroundColor: '#faf8f0', padding: 6, gap: 5, justifyContent: 'center' },
+  filledSlot: { borderStyle: 'solid', borderBottomWidth: 3 },
   compactSlot: { minHeight: 78, padding: 4 },
+  extraSlot: { flexBasis: 68, flexGrow: 0, flexShrink: 0, marginLeft: 4 },
+  compactExtraSlot: { flexBasis: 60, marginLeft: 3 },
+  slotLabel: { flexDirection: 'row', gap: 3, alignItems: 'center', justifyContent: 'center' },
+  addSlotLabel: { flexDirection: 'column' },
   tileCopy: { minWidth: 0, alignItems: 'center', gap: 2 },
+  tileQuote: { fontSize: 11, lineHeight: 15, color: studioColors.muted },
   stackedCopy: { flex: 1, alignItems: 'flex-start' },
   stackedTile: { flex: 0, minHeight: 54, flexDirection: 'row', justifyContent: 'flex-start', padding: 8, paddingRight: 26, gap: 9 },
   smallLabel: { fontSize: 12, lineHeight: 17, fontWeight: '700', color: studioColors.green },
