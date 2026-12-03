@@ -61,7 +61,10 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     await button('2つ先まで見る').click();
     const photo = canvas.getByRole('button', { name: '写真を一枚選ぶ', exact: true });
     await photo.click();
-    await page.getByTestId('studio-map-selection').getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    const trail = page.getByTestId('studio-map-trail');
+    await trail.getByText('散歩の記録', { exact: true }).waitFor();
+    await trail.getByText('雨の日の音', { exact: true }).waitFor();
+    await trail.getByText('写真を一枚選ぶ', { exact: true }).waitFor();
     assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
     await shot('11-two-hops');
     await button('つながりの経路を開く').click();
@@ -193,12 +196,23 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
       await button('五分だけ書くの候補を確認').press('Enter');
     }
     await heading('五分だけ書く').waitFor();
+    const choices = page.getByTestId('studio-insight-choices');
+    const fiveMinutes = choices.getByRole('button', { name: '五分だけ書くの候補を選ぶ', exact: true });
+    assert.equal(await fiveMinutes.getAttribute('aria-pressed'), 'true');
+    await choices.getByRole('button', { name: /^.+の候補を選ぶ$/ }).filter({ hasNotText: '五分だけ書く' }).first().click();
+    assert.equal(await fiveMinutes.getAttribute('aria-pressed'), 'false');
+    await fiveMinutes.press('Space');
+    await heading('五分だけ書く').waitFor();
     const candidate = page.getByTestId('studio-insight-card');
     const pair = candidate.getByTestId('studio-insight-pair');
     assert.ok((await pair.getByTestId('studio-insight-term').allTextContents()).includes('一言'));
     assert.equal(await pair.getByTestId('studio-insight-excerpt').nth(1).textContent(), '「就寝前に今日の出来事を一言だけ書いてみた。」');
     await shot('04-insights');
     await page.setViewportSize({ width: 320, height: 568 });
+    for (const choice of await choices.getByRole('button').all()) {
+      const control = await choice.boundingBox();
+      assert.ok(control && control.width >= 44 && control.height >= 44 && control.x >= 0 && control.x + control.width <= 320);
+    }
     const [left, right] = await Promise.all((await pair.getByTestId('studio-insight-note').all()).map((item) => item.boundingBox()));
     assert.ok(left && right && Math.abs(left.y - right.y) < 1 && left.x + left.width <= right.x && right.x + right.width <= 320);
     for (const name of ['起点の原文を開く', '原文を開く', 'つながりを保存', 'この2枚でアイデアをつくる']) {
@@ -350,7 +364,7 @@ async function checkDenseSmallMap(browser) {
     const foldBranch = button('開いている枝をたたむ');
     await foldBranch.waitFor();
     await second.tap();
-    await dock.getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    await dock.getByTestId('studio-map-trail').getByText('雨の日の音', { exact: true }).waitFor();
     assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
     assert.equal(await canvas.getByRole('button', { name: /続き.*件を探す/ }).count(), 0);
     await foldBranch.tap();
@@ -386,7 +400,7 @@ async function checkDenseSmallMap(browser) {
 
     await button('2つ先まで見る').tap();
     await canvas.getByTestId('studio-map-node-example-2').tap();
-    await dock.getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    await dock.getByTestId('studio-map-trail').getByText('雨の日の音', { exact: true }).waitFor();
     const main = await canvas.boundingBox();
     const actions = await dock.boundingBox();
     assert.ok(main && actions && main.y + main.height <= actions.y && actions.y + actions.height <= 568);
@@ -471,7 +485,7 @@ async function checkDenseSmallMap(browser) {
     await page.getByLabel('つなぐ理由').fill(reason);
     await button('つながりを保存').tap();
     await dock.getByRole('heading', { name: '光の色', exact: true }).waitFor();
-    await dock.getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    await dock.getByTestId('studio-map-trail').getByText('雨の日の音', { exact: true }).waitFor();
     await canvas.getByTestId('studio-map-node-example-0').getByText('中心', { exact: true }).waitFor();
     assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
     const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), storeKey);

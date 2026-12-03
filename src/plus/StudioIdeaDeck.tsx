@@ -1,13 +1,15 @@
+import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { CraftIdea } from '../domain/plus/craft';
 import { ideaExcerpt } from '../domain/plus/ideaDraw';
 import { theme } from '../styles/theme';
 import { triggerLightFeedback } from '../utils/feedback';
 import { createId } from '../utils/ids';
+import { buttonSelectionProps } from './PlusUI';
 import { StudioCraftMark } from './StudioCraftVisuals';
 import { drawLocalIdea, localIdeaAvailability } from './studioLanguage';
-import { IconButton, StudioAction, StudioTitle, studioColors, studioStyles } from './StudioUI';
+import { StudioAction, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
 type DeckIdea = CraftIdea & { summary?: string };
 export type DrawnCard<T extends DeckIdea> = { id: string; value: T; kind: 'recipe' | 'on_device' };
@@ -48,8 +50,7 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
   }, [allowsAI]);
 
   const available = recipeOptions.filter((item) => !cards.some(({ id }) => item.id === id));
-  const position = Math.max(0, cards.findIndex(({ id }) => id === selectedId) + 1);
-  const card = cards[position - 1];
+  const card = cards.find(({ id }) => id === selectedId);
   const value = card?.value ?? original;
   const label = card ? card.kind === 'recipe' ? 'レシピの別案' : '端末内AIの別案' : originLabel;
   const excerpt = ideaExcerpt(value.body, 92);
@@ -57,6 +58,7 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
   const locked = saving || thinking;
   const canAct = !locked && canDraw();
   const canChoose = card?.id !== initialId;
+  const hand = [{ id: undefined, value: original, kind: 'original' as const }, ...cards];
 
   function select(id?: string) {
     triggerLightFeedback();
@@ -115,20 +117,33 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
 
   return <ScrollView style={studioStyles.root} contentContainerStyle={[studioStyles.content, styles.page]} testID="studio-idea-deck">
     <StudioTitle title="別案を引く" back={{ label: backLabel, onPress: onBack, disabled: saving }} />
+    {cards.length > 0 && <View style={styles.hand} testID="studio-idea-hand">
+      {hand.map((entry) => {
+        const selected = entry.id === card?.id;
+        const caption = entry.kind === 'original' ? originLabel : entry.value.title.startsWith(`${original.title}・`)
+          ? entry.value.title.slice(original.title.length + 1) : entry.value.title;
+        return <Pressable key={entry.id ?? 'original'} accessibilityRole="button" disabled={locked} {...buttonSelectionProps(selected, locked)}
+          accessibilityLabel={entry.id === undefined ? `${originLabel}に戻る` : `${entry.value.title}のカードを選ぶ`}
+          accessibilityHint={entry.kind === 'recipe' ? 'レシピの別案' : entry.kind === 'on_device' ? '端末内AIの別案' : original.title}
+          onPress={() => { if (!selected) select(entry.id); }}
+          style={({ pressed }) => [styles.handCard, selected && styles.selectedCard, (pressed || locked) && studioStyles.quiet]}>
+          <View aria-hidden style={styles.glyphs}>
+            <Ionicons name={entry.kind === 'recipe' ? 'dice-outline' : entry.kind === 'on_device' ? 'sparkles-outline' : 'copy-outline'}
+              size={17} color={entry.kind === 'original' ? studioColors.green : '#5e4672'} />
+            {selected && <Ionicons name="checkmark-circle" size={13} color={studioColors.green} />}
+          </View>
+          <Text numberOfLines={2} style={styles.caption}>{caption}</Text>
+        </Pressable>;
+      })}
+    </View>}
     <View style={styles.stack}>
       <View aria-hidden style={styles.layer} />
       <Animated.View style={[styles.card, card && styles.drawn, {
         transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }]}>
-        <View style={styles.navigator}>
-          {!!cards.length && <IconButton label="前のカード" icon="chevron-back" disabled={locked || position === 0}
-            onPress={() => select(cards[position - 2]?.id)} />}
-          <View style={styles.stamp}>
-            <StudioCraftMark icon={card ? card.kind === 'recipe' ? 'dice-outline' : 'sparkles-outline' : 'copy-outline'}
-              ink={card ? '#5e4672' : studioColors.green} fill={card ? '#eee4f1' : studioColors.soft} size={30} />
-            <Text style={styles.kind}>{label}</Text>
-          </View>
-          {!!cards.length && <IconButton label="次のカード" icon="chevron-forward" disabled={locked || position === cards.length}
-            onPress={() => select(cards[position]?.id)} />}
+        <View style={styles.stamp}>
+          <StudioCraftMark icon={card ? card.kind === 'recipe' ? 'dice-outline' : 'sparkles-outline' : 'copy-outline'}
+            ink={card ? '#5e4672' : studioColors.green} fill={card ? '#eee4f1' : studioColors.soft} size={30} />
+          <Text style={styles.kind}>{label}</Text>
         </View>
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{value.title}</Text>
         <Text selectable style={studioStyles.text}>{reading ? value.body : summary}</Text>
@@ -136,7 +151,9 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
           expanded={reading} icon={reading ? 'chevron-up' : 'reader-outline'} onPress={() => setReading(!reading)} />}
       </Animated.View>
     </View>
-    {position > 0 && <StudioAction label={originLabel + 'に戻る'} icon="return-up-back-outline" plain disabled={locked} onPress={() => select()} />}
+    {!!notice && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{notice}</Text>}
+    {canChoose && <StudioAction label={useLabel} icon="checkmark" primary disabled={!canAct}
+      onPress={() => void choose()} />}
     {recipeOptions.length > 0 && <StudioAction label={cards.some((item) => item.kind === 'recipe') ? 'レシピでもう一案' : 'レシピで引く'}
       icon="dice-outline" primary={!canChoose} disabled={!available.length || !canAct} onPress={drawRecipe} />}
     {recipeOptions.length > 0 && !available.length && <Text style={studioStyles.muted}>このレシピの別案はすべて引きました。</Text>}
@@ -148,21 +165,24 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
     </>}
     {thinking && <View style={studioStyles.row}><ActivityIndicator color={studioColors.green} />
       <Text accessibilityLiveRegion="polite" style={studioStyles.status}>別案を引いています</Text></View>}
-    {!!notice && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{notice}</Text>}
-    {canChoose && <StudioAction label={useLabel} icon="checkmark" primary disabled={!canAct}
-      onPress={() => void choose()} />}
   </ScrollView>;
 }
 
 const styles = StyleSheet.create({
   page: { maxWidth: 570, gap: 10 },
+  hand: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  handCard: { flexBasis: 65, flexGrow: 1, maxWidth: 125, minHeight: 54, justifyContent: 'center', alignItems: 'center', gap: 3,
+    backgroundColor: studioColors.surface, borderColor: studioColors.rule, borderWidth: 1, borderBottomWidth: 2,
+    borderRadius: 7, paddingHorizontal: 4, paddingVertical: 4 },
+  selectedCard: { backgroundColor: '#e9efe4', borderColor: '#b6c6b4', borderBottomColor: studioColors.green },
+  glyphs: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  caption: { textAlign: 'center', alignSelf: 'stretch', color: studioColors.text, fontSize: 11, lineHeight: 15, fontWeight: '600' },
   stack: { position: 'relative', paddingTop: 7 },
   layer: { position: 'absolute', left: 10, right: 10, top: 0, bottom: 15, borderWidth: 1, borderRadius: 13,
     backgroundColor: '#f1ede1', borderColor: studioColors.rule },
   card: { padding: 14, backgroundColor: studioColors.surface, borderRadius: 13, borderWidth: 1, borderColor: studioColors.rule, gap: 8 },
   drawn: { borderColor: '#cdbcd5' },
-  navigator: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  stamp: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  stamp: { minHeight: 34, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   kind: { color: '#5e4672', fontSize: 12, fontWeight: '700', lineHeight: 17, textAlign: 'center' },
   title: { color: studioColors.text, fontFamily: theme.fonts.serif, fontWeight: '600', fontSize: 22, lineHeight: 30, textAlign: 'center' },
   scope: { color: studioColors.muted, fontSize: 12, lineHeight: 17, textAlign: 'center' },

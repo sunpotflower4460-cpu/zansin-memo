@@ -163,7 +163,10 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
       <Text style={studioStyles.subtitle}>{toSeedSnippet(source, 55)}</Text>
       {excerpts.slice(0, limit).map((item) => <Pressable key={`${item.start}-${item.end}`} accessibilityRole="button"
         {...buttonSelectionProps(item === parts[slot])} onPress={() => update(parts.map((part, i) => i === slot ? craftPart(source, item) : part))}
-        style={[studioStyles.card, item === parts[slot] && styles.chosen]}><Text style={studioStyles.text}>{item.quote}</Text></Pressable>)}
+        style={[studioStyles.card, styles.excerpt, item === parts[slot] && styles.chosen]}>
+        <Ionicons aria-hidden name={item === parts[slot] ? 'checkmark-circle' : 'ellipse-outline'} size={19} color={studioColors.green} />
+        <Text style={[studioStyles.text, studioStyles.grow]}>{item.quote}</Text>
+      </Pressable>)}
       {excerpts.length > limit && <StudioAction label="さらに一節を表示" onPress={() => setLimit(limit + 12)} />}
       <View style={studioStyles.wrap}>
         {slot > 0 && <StudioAction label="素材を一つ前へ" icon="arrow-up" onPress={() => swapParts(slot, slot - 1)} />}
@@ -179,6 +182,7 @@ export function StudioCraftBench({ start, writer, advanced, canUse, canUseAI, ca
       <StudioTitle title="アイデアの作業台" compact={compact} back={{ label: '作業台を閉じる', onPress: onBack, disabled: busy }} />
       <View style={[styles.board, compact && styles.compactBoard]}>
         <View style={stacked ? styles.stack : styles.columns}>{craftRoles.map((role, i) => {
+          if (i === 2 && parts.length < 2) return null;
           const part = parts[i];
           const note = current[i];
           const disabled = busy || i > parts.length;
@@ -293,5 +297,6 @@ const styles = StyleSheet.create({
   footer: { backgroundColor: '#fdfbf3', borderTopWidth: 1, borderColor: studioColors.rule },
   footerContent: { width: '100%', maxWidth: 840, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 6 },
   mainAction: { flex: 1.35, minWidth: 0 },
+  excerpt: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   chosen: { backgroundColor: studioColors.soft, borderColor: studioColors.green },
 });

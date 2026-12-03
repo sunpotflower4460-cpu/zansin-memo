@@ -152,8 +152,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const directlyLinked = index.adjacent.get(center.id)?.has(selected.id);
   const path = !pending && !atCenter && (directlyLinked || via) ? [center, ...(via ? [via] : []), selected] : undefined;
   const relation = edgeNotes.get(via?.id ?? center.id);
-  const status = pending ? '未保存の候補' : atCenter ? '中心のメモ' : via
-    ? `「${toSeedSnippet(via, 19)}」を経由` : directlyLinked ? '中心と直接つながるメモ' : '選んだメモ';
+  const status = pending ? '未保存の候補' : atCenter ? '中心のメモ' : '選んだメモ';
 
   const startArrangement = React.useCallback(() => {
     if (!canEditMap || editing) return;
@@ -368,15 +367,25 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         </View>
       </View> : layout !== 'constellation' && <View style={styles.dock} testID="studio-map-selection">
         <View style={studioStyles.row}>
-          {path ? <Pressable ref={pathButton} accessibilityRole="button" accessibilityLabel="つながりの経路を開く" onPress={() => open('path', pathButton.current)}
-            style={({ pressed }) => [styles.pathButton, pressed && studioStyles.quiet]}>
-            <Ionicons name="git-branch-outline" size={16} color={studioColors.green} />
-            <Text style={styles.dockText}>経路</Text>
-          </Pressable> : null}
-          <View style={studioStyles.grow}>
+          {path ? <Pressable ref={pathButton} accessibilityRole="button" accessibilityLabel="つながりの経路を開く"
+            accessibilityHint={path.map((seed) => toSeedSnippet(seed, 55)).join('、')} onPress={() => open('path', pathButton.current)}
+            testID="studio-map-trail" style={({ pressed }) => [styles.pathButton, pressed && studioStyles.quiet]}>
+            <View style={studioStyles.grow}>
+              <View aria-hidden style={styles.trail}>
+                {path.slice(0, -1).map((seed, i) => <View key={seed.id} style={styles.trailStop}>
+                  <Ionicons name={i === 0 ? 'leaf-outline' : 'ellipse-outline'} size={12} color={studioColors.green} />
+                  <Text numberOfLines={1} style={styles.trailLabel}>{toSeedSnippet(seed, 28)}</Text>
+                  <View style={styles.trailLink} />
+                </View>)}
+                <View style={styles.trailEnd} />
+              </View>
+              <Text accessibilityRole="header" numberOfLines={1} style={styles.selectionTitle}>{toSeedSnippet(selected, 70)}</Text>
+            </View>
+            <Ionicons aria-hidden name="chevron-forward" size={15} color={studioColors.green} />
+          </Pressable> : <View style={studioStyles.grow}>
             <Text numberOfLines={1} style={styles.selectionStatus}>{compact && relation && !via ? relation : status}</Text>
             <Text accessibilityRole="header" numberOfLines={1} style={styles.selectionTitle}>{toSeedSnippet(selected, 70)}</Text>
-          </View>
+          </View>}
           <IconButton label="メモの操作" icon="ellipsis-horizontal" focusRef={menuButton} onPress={() => open('actions', menuButton.current)} />
         </View>
         {!compact && relation && <View style={styles.previewLine}>
@@ -514,8 +523,13 @@ const styles = StyleSheet.create({
   previewBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingLeft: 10,
     backgroundColor: studioColors.soft, borderRadius: 12 },
   activeRow: { backgroundColor: studioColors.soft, borderColor: '#b8c8b4' },
-  pathButton: { flexDirection: 'row', minHeight: 44, minWidth: 54, justifyContent: 'center', alignItems: 'center', gap: 4,
-    paddingHorizontal: 5, borderRadius: 9, backgroundColor: studioColors.soft },
+  pathButton: { flex: 1, minWidth: 0, flexDirection: 'row', minHeight: 44, alignItems: 'center', gap: 7,
+    paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9, backgroundColor: studioColors.soft },
+  trail: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  trailStop: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0, gap: 4 },
+  trailLabel: { color: studioColors.green, fontSize: 11, lineHeight: 15, fontWeight: '700', flexShrink: 1 },
+  trailLink: { width: 10, height: 1, backgroundColor: '#648774' },
+  trailEnd: { width: 6, height: 6, borderRadius: 3, backgroundColor: studioColors.green },
   path: { paddingVertical: 2 },
   pathStep: { flexDirection: 'row', alignItems: 'center', minHeight: 60, gap: 10, padding: 8, borderWidth: 1, borderColor: studioColors.rule,
     borderRadius: 12, backgroundColor: studioColors.surface },

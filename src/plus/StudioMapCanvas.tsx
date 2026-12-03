@@ -310,8 +310,9 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
                 const path = pathFor(line);
                 const ink = line.suggested ? colors.candidate : active ? colors.highlight : colors.line;
                 return <React.Fragment key={line.id}>
+                  {active && !line.suggested && <Path d={path} fill="none" stroke={ink} strokeWidth={7} opacity={0.16} strokeLinecap="round" />}
                   <Path testID={active ? 'studio-map-active-connection' : !branch && !line.suggested ? 'studio-map-cross-connection' : undefined}
-                    d={path} fill="none" stroke={ink} strokeWidth={active ? 2.5 : focusedBranch ? 2 : 1.5}
+                    d={path} fill="none" stroke={ink} strokeWidth={active ? 3 : focusedBranch ? 2 : 1.5}
                     strokeLinecap="round" strokeDasharray={line.suggested ? '4.5 4.5' : undefined}
                     opacity={active || focusedBranch || line.suggested || touchesSelection ? 1 : focusRoute || branchId ? 0.36 : 0.76} />
                 </React.Fragment>;
@@ -344,7 +345,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
                 dragged.current = false;
               }}
               style={({ pressed }) => [styles.node, { left: x - nodeWidth / 2, top: y - nodeHeight / 2, width: nodeWidth, height: nodeHeight,
-                backgroundColor: filled ? colors.center : anchor ? colors.bundle : parent ? colors.step : colors.node, borderColor: moving && !drag?.valid ? '#b34839' :
+                backgroundColor: filled ? colors.center : anchor || (active && !suggested) ? colors.bundle : parent ? colors.step : colors.node,
+                borderColor: moving && !drag?.valid ? '#b34839' :
                   suggested ? colors.candidate : active || intermediate ? colors.highlight : colors.border,
                 borderWidth: active || suggested ? 2 : intermediate ? 1.5 : 1, borderStyle: suggested ? 'dashed' : 'solid',
                 opacity: pressed ? 0.78 : 1, zIndex: moving ? 2 : 1 },
@@ -355,6 +357,10 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
               </View>}
               <Text maxFontSizeMultiplier={1.28} numberOfLines={2} style={[styles.nodeText, { color: ink }, filled && styles.centerText,
                 parent && styles.clusterText, wide && { fontSize, lineHeight: fontSize + 3 }]}>{labelText}</Text>
+              {active && !filled && !suggested && !arrange && <View aria-hidden pointerEvents="none"
+                style={[styles.selectedPin, { backgroundColor: colors.center, borderColor: colors.art }]}>
+                <Ionicons name="checkmark" size={10} color={colors.onCenter} />
+              </View>}
               {arrange && <Ionicons aria-hidden name="move-outline" size={12} color={ink} style={styles.handle} />}
             </Pressable>;
           })}
@@ -426,6 +432,8 @@ const styles = StyleSheet.create({
   gestureSurface: { ...StyleSheet.absoluteFillObject, ...Platform.select({ web: { touchAction: 'none' } }) },
   node: { position: 'absolute', paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
   centerNode: { borderRadius: 12 },
+  selectedPin: { position: 'absolute', top: -6, right: -4, width: 17, height: 17, borderRadius: 9, borderWidth: 1,
+    alignItems: 'center', justifyContent: 'center' },
   handle: { position: 'absolute', top: 4, right: 5, opacity: 0.63 },
   moving: { boxShadow: '0px 7px 14px rgba(21, 42, 31, 0.28)' },
   centerMarker: { flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 3 },
