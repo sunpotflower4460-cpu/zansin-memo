@@ -7,7 +7,7 @@ import type { StudioPlacement, StudioPreferences } from '../domain/plus/contract
 import type { Suggestion } from '../domain/plus/insights';
 import type { MapIndex } from '../domain/plus/map';
 import { radialGroups } from '../domain/plus/studioAtlas';
-import { radialBranch, radialNeighbors } from '../domain/plus/studioGraph';
+import { radialBranch, radialForks, radialNeighbors } from '../domain/plus/studioGraph';
 import type { Seed } from '../domain/types';
 import { showConfirm } from '../utils/confirm';
 import { triggerLightFeedback, triggerSuccessFeedback } from '../utils/feedback';
@@ -41,7 +41,7 @@ function DockButton({ label, text, icon, onPress, primary, focusRef }: {
   </Pressable>;
 }
 
-type Drawer = 'atlas' | 'nearby' | 'relations' | 'path' | 'actions' | 'settings' | 'connect';
+type Drawer = 'atlas' | 'nearby' | 'forks' | 'relations' | 'path' | 'actions' | 'settings' | 'connect';
 type Arrangement = {
   centerId: string; selectedId: string; expanded: boolean; wasFullScreen: boolean;
   initial: readonly StudioPlacement[]; points: StudioPlacement[]; history: StudioPlacement[][];
@@ -108,6 +108,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const atlasButton = React.useRef<View>(null);
   const moreButton = React.useRef<View>(null);
   const foldedButton = React.useRef<View>(null);
+  const forksButton = React.useRef<View>(null);
   const openBranchButton = React.useRef<View>(null);
   const closeBranchButton = React.useRef<View>(null);
   const endArrangeButton = React.useRef<View>(null);
@@ -124,6 +125,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const branchPath = branchNotes.length ? storedBranch : undefined;
   const branchId = branchPath?.at(-1);
   const branch = branchId ? index.byId.get(branchId) : undefined;
+  const forks = React.useMemo(() => branchPath && branchPath.length > 2 ? radialForks(index, branchPath, branchNotes) : [], [index, branchPath, branchNotes]);
+  const forkParents = React.useMemo(() => new Map(forks.flatMap(({ from, notes }) => notes.map(({ id }) => [id, from] as const))), [forks]);
   const showBeyond = expanded || !!branchId;
   const local = React.useMemo(() => radialNeighbors(index, center), [center, index]);
   const neighborhood = React.useMemo(() => {
@@ -135,6 +138,13 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const secondary = React.useMemo(() => new Map(local.second.map(({ id, via }) => [id, via])), [local.second]);
   const edgeNotes = React.useMemo(() => savedRelations(index.edges, selected.id), [index.edges, selected.id]);
   const pathReasons = React.useMemo(() => new Map(index.edges.map(({ id, note }) => [id, note])), [index.edges]);
+  const forkGroups = React.useMemo(() => forks.map(({ from, notes }) => ({
+    id: from, anchorId: from, kind: 'branch' as const, title: toSeedSnippet(index.byId.get(from)!, 55), seedIds: notes.map(({ id }) => id),
+  })), [forks, index.byId]);
+  const forkDetails = React.useMemo(() => new Map([...forkParents].flatMap(([id, from]) => {
+    const note = pathReasons.get(connectionId(from, id));
+    return note ? [[id, note] as const] : [];
+  })), [forkParents, pathReasons]);
   const nearby = React.useMemo(() => {
     const ids = [...neighborhood.direct];
     const details = savedRelations(index.edges, center.id);
@@ -152,12 +162,19 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const hiddenNotes = React.useMemo(() => nearby.ids.filter((id) => !visibleNotes.has(id)), [nearby.ids, visibleNotes]);
   const pending = hints.find(({ to }) => to.id === selected.id);
 
+  function forkRoute(id: string) {
+    const parent = forkParents.get(id);
+    return parent && branchPath ? branchPath.slice(0, branchPath.indexOf(parent) + 1) : undefined;
+  }
+
   function routeTo(id: string): string[] | undefined {
     if (id === center.id) return undefined;
     if (branchPath) {
       const step = branchPath.indexOf(id);
       if (step > 0) return branchPath.slice(0, step + 1);
       if (branchNotes.some((note) => note.id === id)) return [...branchPath, id];
+      const earlier = forkRoute(id);
+      if (earlier) return [...earlier, id];
     }
     const via = id === routeTarget ? routeVia : secondary.get(id);
     if (via) return [center.id, via, id];
@@ -287,7 +304,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     }
     if (branchPath && id !== branchId && !branchNotes.some((note) => note.id === id)) {
       const stop = branchPath.indexOf(id);
-      rememberBranch(stop > 0 ? branchPath.slice(0, stop + 1) : undefined);
+      rememberBranch(forkRoute(id) ?? (stop > 0 ? branchPath.slice(0, stop + 1) : undefined));
       if (secondary.has(id)) setDepth(true);
     }
     chooseNode(id);
@@ -352,7 +369,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       : neighbors.length ? connection : { label: 'つながるメモを書く', text: 'つなげて書く', icon: 'add' as const, onPress: () => onWrite(selected.id) };
   const drawerTitles = {
     atlas: '庭の全体図', settings: '地図の表示設定', nearby: branches ? '続きの枝' : 'つながるメモ',
-    relations: 'メモのつながり', path: 'つながりの経路', actions: 'メモの操作',
+    forks: '途中の分かれ道', relations: 'メモのつながり', path: 'つながりの経路', actions: 'メモの操作',
   };
   const fullScreenLabel = immersive ? '全画面を閉じる' : '地図を全画面で開く';
   const toggleFullScreen = () => onImmersive(!immersive);
@@ -378,7 +395,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       {layout !== 'list' && <View style={[styles.diagram, layout !== 'radial' && styles.hidden]}><StudioMapCanvas
         index={index} center={center} selected={selected.id} emphasisId={preview?.emphasisId ?? routeVia} route={pathIds} palette={settings.palette}
         viewKey={editing ? 'arrangement' : viewKey} neighborhood={neighborhood} fitRequest={fitRequest}
-        branch={branch && branchPath ? { path: branchPath, title: toSeedSnippet(branch, 55), onClose: foldBranch, button: closeBranchButton } : undefined}
+        branch={branch && branchPath ? { path: branchPath, title: toSeedSnippet(branch, 55), onClose: foldBranch, button: closeBranchButton,
+          forks, onForks: () => open('forks', forksButton.current), forksButton } : undefined}
         back={editing ? undefined : back} onDepth={neighborhood.second.length ? toggleDepth : undefined} moreButton={moreButton} foldedButton={foldedButton}
         fullScreen={editing ? undefined : { active: immersive, label: fullScreenLabel, onPress: toggleFullScreen }}
         placement={editing && arrangement ? arrangement.points : placement}
@@ -498,6 +516,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         </View>}
         {drawer === 'nearby' && branches && <StudioBranchBrowser index={index} centerId={center.id} groups={branches} visible={visibleNotes}
           initialGroup={branchStart} selected={selected.id} details={nearby.details} onReveal={chooseFromDrawer} />}
+        {drawer === 'forks' && <StudioBranchBrowser forks index={index} centerId={center.id} groups={forkGroups} visible={visibleNotes}
+          initialGroup={forkGroups.length === 1 ? forkGroups[0].id : undefined} selected={selected.id} details={forkDetails} onReveal={chooseFromDrawer} />}
         {drawer === 'nearby' && !branches && <>
           <View style={[studioStyles.card, styles.nearbySummary]}>
             <View style={studioStyles.emblem} aria-hidden><Ionicons name="locate-outline" size={20} color={studioColors.green} /></View>

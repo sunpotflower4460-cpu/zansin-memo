@@ -8,7 +8,7 @@ import type { Suggestion } from '../domain/plus/insights';
 import type { MapIndex } from '../domain/plus/map';
 import type { RadialGroup } from '../domain/plus/studioAtlas';
 import { canPlaceStudioNode, clampStudioPosition, placeStudioNodes, radialGraph, studioMapLabel, withStudioNodes,
-  type RadialNeighborhood, type StudioGraph, type StudioNode } from '../domain/plus/studioGraph';
+  type RadialFork, type RadialNeighborhood, type StudioGraph, type StudioNode } from '../domain/plus/studioGraph';
 import type { Seed } from '../domain/types';
 import { theme } from '../styles/theme';
 import { toSeedSnippet } from '../utils/seedText';
@@ -95,7 +95,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
   index: MapIndex; center: Seed; selected: string; emphasisId?: string; route?: readonly string[]; palette: StudioPreferences['palette'];
   suggestions: readonly Suggestion[]; expanded: boolean; neighborhood: RadialNeighborhood; groups?: readonly RadialGroup[]; viewKey: string;
   back?: { title: string; onPress: () => void }; onDepth?: () => void; onMore: (visibleIds: string[], groupId?: string) => void;
-  branch?: { path: readonly string[]; title: string; onClose: () => void; button: React.Ref<View> };
+  branch?: { path: readonly string[]; title: string; onClose: () => void; button: React.Ref<View>;
+    forks: readonly RadialFork[]; onForks: () => void; forksButton: React.Ref<View> };
   moreButton: React.Ref<View>; foldedButton: React.Ref<View>;
   onAtlas?: () => void; atlasButton: React.Ref<View>; onSelect: (id: string) => void; fitRequest: number;
   placement?: readonly StudioPlacement[]; arrange?: Arrange; fullScreen?: { active: boolean; label: string; onPress: () => void };
@@ -115,6 +116,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
   const surface = React.useRef<View>(null);
   const colors = mapPalettes[palette];
   const branchPath = branch?.path;
+  const forks = branch?.forks;
   const branchId = branchPath?.at(-1);
   const nested = !!branchPath && branchPath.length > 2;
   const cameraKey = JSON.stringify([viewKey, center.id, branchId]);
@@ -125,16 +127,16 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
   const automatic = React.useMemo(() => {
     const size = { width, height };
     if (!width || !height) return undefined;
-    return radialGraph(index, center, size, suggestions, showBeyond, emphasisId, selected, neighborhood, { overviewScale, branchPath });
-  }, [branchPath, center, emphasisId, height, index, neighborhood, overviewScale, selected, showBeyond, suggestions, width]);
+    return radialGraph(index, center, size, suggestions, showBeyond, emphasisId, selected, neighborhood, { overviewScale, branchPath, forks });
+  }, [branchPath, center, emphasisId, forks, height, index, neighborhood, overviewScale, selected, showBeyond, suggestions, width]);
   const placed = React.useMemo(() => automatic && placement ? placeStudioNodes(automatic, { width, height }, placement) : automatic,
     [automatic, height, placement, width]);
   const graph = React.useMemo(() => drag && placed
     ? withStudioNodes(placed, placed.nodes.map((node) => node.seed.id === drag.node.seed.id ? { ...node, x: drag.x, y: drag.y } : node)) : placed,
     [drag, placed]);
   const groupsInView = React.useMemo(() => branchId ? groups?.filter(({ anchorId }) => anchorId === branchId) : groups, [branchId, groups]);
-  const folded = React.useMemo(() => graph && groupsInView && !arrange ? foldedBranch(graph, groupsInView, selected, emphasisId) : undefined,
-    [arrange, emphasisId, graph, groupsInView, selected]);
+  const folded = React.useMemo(() => graph && groupsInView && !arrange && !nested ? foldedBranch(graph, groupsInView, selected, emphasisId) : undefined,
+    [arrange, emphasisId, graph, groupsInView, nested, selected]);
   const omittedId = folded?.slot.seed.id;
   const visibleIds = React.useMemo(() => graph?.nodes.flatMap(({ seed }) => seed.id === omittedId ? [] : [seed.id]) ?? [], [graph, omittedId]);
   const edit = React.useRef({ arrange, placed, automatic, onSelect });
@@ -279,10 +281,12 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
     const hasPath = links.some((line) => path?.has(line.id));
     const belongsToBranch = (node: StudioNode) => branchLevels.has(node.seed.id) || node.via === branchId;
     return links.map((line) => {
-      const touchesSelection = selected !== center.id && (line.a.seed.id === selected || line.b.seed.id === selected);
+      const { a, b } = line;
+      const touchesSelection = selected !== center.id && (a.seed.id === selected || b.seed.id === selected);
+      const alternate = (a.alternate && a.via === b.seed.id) || (b.alternate && b.via === a.seed.id);
       return { line, touchesSelection, active: hasPath ? Boolean(path?.has(line.id)) : touchesSelection,
-        focusedBranch: Boolean(branchId && belongsToBranch(line.a) && belongsToBranch(line.b)),
-        branch: line.a.isCenter || line.b.isCenter || line.a.via === line.b.seed.id || line.b.via === line.a.seed.id };
+        focusedBranch: Boolean(alternate || (branchId && belongsToBranch(a) && belongsToBranch(b))),
+        branch: a.isCenter || b.isCenter || a.via === b.seed.id || b.via === a.seed.id };
     }).sort((a, b) => Number(a.active) - Number(b.active));
   }, [branchId, branchLevels, center.id, graph, omittedId, route, selected, via]);
   const focusRoute = lines.some(({ active }) => active);
@@ -296,6 +300,9 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
   const shownByFold = viewScale > 1 ? 0 : folded?.count ?? 0;
   const showMore = graph && (graph.hidden > 0 || folded) && hidden > shownByFold;
   const moreTitle = branchId ? 'この枝の続き' : groups ? '続きの枝' : 'ほかのメモ';
+  const hasForks = !!branch?.forks.length;
+  const compactTools = hasForks && back && showMore && width < 420;
+  const showForkLabel = width >= 500 || (!back && (!showMore || width >= 350));
   return <View ref={surface} testID="studio-map-canvas" onLayout={({ nativeEvent }) => {
     const { width: nextWidth, height: nextHeight } = nativeEvent.layout;
     if (nextWidth > 0 && nextHeight > 0) setSize((before) => before.width === nextWidth && before.height === nextHeight
@@ -323,12 +330,13 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
               })}
             </Svg>
           </View>
-          {graph.nodes.map(({ seed, x, y, width: nodeWidth, height: nodeHeight, isCenter, suggested, via: parent }) => {
+          {graph.nodes.map(({ seed, x, y, width: nodeWidth, height: nodeHeight, isCenter, suggested, alternate, via: parent }) => {
             if (seed.id === omittedId) return null;
             const active = seed.id === selected;
             const anchor = seed.id === branchId;
             const intermediate = routeNodes.has(seed.id) || seed.id === via || anchor;
             const depth = branchLevels.get(seed.id) ?? (parent ? (branchLevels.get(parent) ?? 1) + 1 : undefined);
+            const fork = alternate && parent ? index.byId.get(parent) : undefined;
             const filled = isCenter;
             const ink = filled ? colors.onCenter : colors.ink;
             const title = toSeedSnippet(seed, 55);
@@ -337,7 +345,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
             const moving = drag?.node.seed.id === seed.id;
             return <Pressable key={seed.id} testID={`studio-map-node-${seed.id}`} accessibilityRole="button"
               accessibilityLabel={`${title}${suggested ? '、未保存の候補' : ''}`}
-              accessibilityHint={suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の起点' : depth ? `中心から${depth}つ先のメモ` : undefined}
+              accessibilityHint={suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の起点'
+                : fork ? `「${toSeedSnippet(fork, 40)}」から分かれるメモ` : depth ? `中心から${depth}つ先のメモ` : undefined}
               {...buttonSelectionProps(active)} onPressIn={() => { dragged.current = false; }}
               accessibilityActions={arrange ? [{ name: 'left', label: '左へ移動' }, { name: 'right', label: '右へ移動' },
                 { name: 'up', label: '上へ移動' }, { name: 'down', label: '下へ移動' }] : undefined}
@@ -350,7 +359,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
                 dragged.current = false;
               }}
               style={({ pressed }) => [styles.node, { left: x - nodeWidth / 2, top: y - nodeHeight / 2, width: nodeWidth, height: nodeHeight,
-                backgroundColor: filled ? colors.center : anchor || (active && !suggested) ? colors.bundle : parent ? colors.step : colors.node,
+                backgroundColor: filled ? colors.center : anchor || (active && !suggested) ? colors.bundle : parent && !alternate ? colors.step : colors.node,
                 borderColor: moving && !drag?.valid ? '#b34839' :
                   suggested ? colors.candidate : active || intermediate ? colors.highlight : colors.border,
                 borderWidth: active || suggested ? 2 : intermediate ? 1.5 : 1, borderStyle: suggested ? 'dashed' : 'solid',
@@ -362,8 +371,11 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
               </View>}
               <Text maxFontSizeMultiplier={1.28} numberOfLines={2} style={[styles.nodeText, { color: ink }, filled && styles.centerText,
                 parent && styles.clusterText, (wide || (nested && filled)) && { fontSize, lineHeight: fontSize + 3 }]}>{labelText}</Text>
+              {alternate && <View aria-hidden pointerEvents="none" style={[styles.pin, styles.forkPin, { backgroundColor: colors.bundle, borderColor: colors.line }]}>
+                <Ionicons name="git-branch-outline" size={10} color={colors.ink} />
+              </View>}
               {active && !filled && !suggested && !arrange && <View aria-hidden pointerEvents="none"
-                style={[styles.selectedPin, { backgroundColor: colors.center, borderColor: colors.art }]}>
+                style={[styles.pin, styles.selectedPin, { backgroundColor: colors.center, borderColor: colors.art }]}>
                 <Ionicons name="checkmark" size={10} color={colors.onCenter} />
               </View>}
               {arrange && <Ionicons aria-hidden name="move-outline" size={12} color={ink} style={styles.handle} />}
@@ -387,16 +399,23 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
           style={({ pressed }) => [styles.mapButton, styles.backButton, { maxWidth: Math.max(54, Math.min(170, width * 0.37)),
             backgroundColor: colors.node, borderColor: colors.border }, pressed && styles.pressed]}>
           <Ionicons name="chevron-back" size={15} color={colors.ink} />
-          <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={[styles.buttonText, styles.backTitle, { color: colors.ink }]}>{back.title}</Text>
+          {!compactTools && <Text maxFontSizeMultiplier={1.15} numberOfLines={1}
+            style={[styles.buttonText, styles.backTitle, { color: colors.ink }]}>{back.title}</Text>}
         </Pressable>}
         {!arrange && showMore ? <Pressable ref={moreButton} accessibilityRole="button" accessibilityLabel={`${groups ? moreTitle : '地図にないメモ'} ${hidden}件を探す`}
           accessibilityHint={groups ? '中心とつながる枝からメモを探せます' : '選んだメモを今の地図に表示できます'}
           onPress={() => onMore(visibleIds)}
           style={({ pressed }) => [styles.mapButton, styles.more, { backgroundColor: colors.node, borderColor: colors.border }, pressed && styles.pressed]}>
-          {(!back || width >= 350) && <Ionicons name={groups ? 'git-branch-outline' : 'list-outline'} size={15} color={colors.ink} />}
-          <Text maxFontSizeMultiplier={1.1} style={[styles.buttonText, { color: colors.ink }]}>{moreTitle}</Text>
+          {(!back || width >= 350 || compactTools) && <Ionicons name={groups ? 'git-branch-outline' : 'list-outline'} size={15} color={colors.ink} />}
+          {!compactTools && <Text maxFontSizeMultiplier={1.1} style={[styles.buttonText, { color: colors.ink }]}>{moreTitle}</Text>}
           <Text maxFontSizeMultiplier={1.1} style={[styles.moreCount, { color: colors.ink }]}>+{hidden}</Text>
         </Pressable> : graph?.scope === 1 && <Text pointerEvents="none" style={[styles.caption, { color: colors.ink }]}>つながりはまだありません</Text>}
+        {branch && hasForks && <Pressable ref={branch.forksButton} accessibilityRole="button" accessibilityLabel="途中の分かれ道を開く"
+          onPress={branch.onForks} style={({ pressed }) => [styles.mapButton, styles.forksButton,
+            { backgroundColor: colors.node, borderColor: colors.border }, pressed && styles.pressed]}>
+          <Ionicons aria-hidden name="git-branch-outline" size={17} color={colors.ink} />
+          {showForkLabel && <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: colors.ink }]}>分かれ道</Text>}
+        </Pressable>}
       </View>
       {branch ? <Pressable ref={branch.button} accessibilityRole="button" accessibilityLabel={nested ? '一段手前の枝へ戻る' : '開いている枝をたたむ'}
         accessibilityHint={branch.title} onPress={branch.onClose}
@@ -437,8 +456,10 @@ const styles = StyleSheet.create({
   gestureSurface: { ...StyleSheet.absoluteFillObject, ...Platform.select({ web: { touchAction: 'none' } }) },
   node: { position: 'absolute', paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
   centerNode: { borderRadius: 12 },
-  selectedPin: { position: 'absolute', top: -6, right: -4, width: 17, height: 17, borderRadius: 9, borderWidth: 1,
+  pin: { position: 'absolute', top: -6, width: 17, height: 17, borderRadius: 9, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center' },
+  selectedPin: { right: -4 },
+  forkPin: { left: -4 },
   handle: { position: 'absolute', top: 4, right: 5, opacity: 0.63 },
   moving: { boxShadow: '0px 7px 14px rgba(21, 42, 31, 0.28)' },
   centerMarker: { flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 3 },
@@ -456,6 +477,7 @@ const styles = StyleSheet.create({
   more: { gap: 5 },
   moreCount: { fontSize: 11, fontWeight: '600', lineHeight: 14, opacity: 0.83 },
   backButton: { minWidth: 44, flexShrink: 1 },
+  forksButton: { minWidth: 44 },
   backTitle: { flexShrink: 1 },
   pressed: { opacity: 0.7 },
   bottom: { position: 'absolute', bottom: 7, left: 8, right: 7, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 5 },

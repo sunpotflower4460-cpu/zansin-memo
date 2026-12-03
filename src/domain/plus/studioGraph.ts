@@ -7,7 +7,7 @@ import { mapGroups, type MapIndex } from './map';
 
 type Size = { width: number; height: number };
 type Cell = { x: number; y: number; width: number; height: number };
-export type StudioNode = Cell & { seed: Seed; isCenter: boolean; suggested: boolean; via?: string };
+export type StudioNode = Cell & { seed: Seed; isCenter: boolean; suggested: boolean; via?: string; alternate?: boolean };
 type Node = StudioNode;
 type Line = { id: string; a: Node; b: Node; suggested: boolean };
 export type StudioGraph = { nodes: Node[]; lines: Line[]; hidden: number; scope: number };
@@ -16,6 +16,7 @@ type Star = { id: string; x: number; y: number; anchor: boolean };
 export type ConstellationFigure = { stars: Star[]; lines: { id: string; a: Star; b: Star }[] };
 export type RadialNeighbor = { id: string; via?: string };
 export type RadialNeighborhood = { direct: string[]; second: RadialNeighbor[] };
+export type RadialFork = { from: string; notes: RadialNeighbor[] };
 
 type Point = Pick<Cell, 'x' | 'y'>;
 
@@ -137,6 +138,23 @@ export function radialBranch(index: MapIndex, path: readonly string[]): RadialNe
     .map((id) => ({ id, via: tip }));
 }
 
+export function radialForks(index: MapIndex, path: readonly string[], children: readonly RadialNeighbor[]): RadialFork[] {
+  const direct = index.adjacent.get(path[0]);
+  const claimed = new Set([...path, ...children.map(({ id }) => id)]);
+  const forks: RadialFork[] = [];
+  // Associate a shared alternative with the nearest fork. Direct neighbors stay under the center.
+  for (const from of path.slice(0, -1).reverse()) {
+    const notes: RadialNeighbor[] = [];
+    for (const id of index.adjacent.get(from) ?? []) {
+      if (claimed.has(id) || (from !== path[0] && direct?.has(id))) continue;
+      claimed.add(id);
+      notes.push({ id, via: from });
+    }
+    if (notes.length) forks.push({ from, notes });
+  }
+  return forks;
+}
+
 function mapColumns(index: MapIndex, direct: string[], hints: readonly string[], second: RadialNeighbor[], perSide: number, focus?: string, reveal?: string) {
   const revealed = second.find(({ id }) => id === reveal);
   const primaryIds = new Set([...direct, ...hints]);
@@ -184,34 +202,39 @@ function branchColumns(direct: string[], second: RadialNeighbor[], branchId: str
 }
 
 function deepBranchGraph(index: MapIndex, center: Seed, { width, height }: Size,
-  path: readonly string[], children: readonly RadialNeighbor[], selectedId: string | undefined, scale: number): StudioGraph {
+  path: readonly string[], children: readonly RadialNeighbor[], forks: readonly RadialFork[], selectedId: string | undefined, scale: number): StudioGraph {
   const gap = 8;
   const columns = Math.max(1, Math.min(6, Math.floor((width - 16 + gap) / 90)));
   const cardWidth = Math.max(44, Math.min(148, (width - 16 - gap * (columns - 1)) / columns));
   const fan = height >= 208 || columns === 1;
-  const shownChildren = children.slice(0, fan ? columns : 1);
-  const selected = children.find(({ id }) => id === selectedId);
-  if (selected && !shownChildren.includes(selected)) shownChildren[shownChildren.length - 1] = selected;
   const start = Math.max(0, path.length - (fan ? columns : columns - 1));
   const recent = path.slice(start).map((id, i) => ({ id, via: path[start + i - 1] }));
-  const middle = (height - 4) / 2;
-  const rows = fan ? [{ y: middle - 30, notes: recent }, { y: middle + 30, notes: shownChildren }]
-    : [{ y: middle, notes: [...recent, ...shownChildren] }];
+  const shownFork = fan ? forks.find(({ from }) => recent.some(({ id }) => id === from)) : undefined;
+  const alternatives = shownFork?.notes.slice(0, Math.min(columns - 1, columns >= 5 ? 2 : 1)) ?? [];
+  const selectedAlternative = shownFork?.notes.find(({ id }) => id === selectedId);
+  if (alternatives.length && selectedAlternative && !alternatives.includes(selectedAlternative)) alternatives[alternatives.length - 1] = selectedAlternative;
+  const shownChildren = children.slice(0, fan ? columns - alternatives.length : 1);
+  const selected = children.find(({ id }) => id === selectedId);
+  if (selected && !shownChildren.includes(selected)) shownChildren[shownChildren.length - 1] = selected;
+  const middle = (height + 2) / 2;
+  const separation = Math.min(45, Math.max(27, (height - 162) / 2));
+  const rows = fan ? [{ y: middle - separation, notes: recent }, { y: middle + separation, notes: [...alternatives, ...shownChildren] }]
+    : [{ y: middle - 3, notes: [...recent, ...shownChildren] }];
   const nodes = rows.flatMap(({ y, notes }) => notes.map(({ id, via }, i) => ({
     seed: index.byId.get(id)!, via, x: width / 2 + (i - (notes.length - 1) / 2) * (cardWidth + gap), y,
     width: Math.max(44, cardWidth * scale), height: id === center.id ? 50 : 44,
-    isCenter: id === center.id, suggested: false,
+    isCenter: id === center.id, suggested: false, alternate: alternatives.some((note) => note.id === id),
   })));
-  const scope = path.length + children.length;
+  const scope = path.length + children.length + forks.reduce((count, fork) => count + fork.notes.length, 0);
   return { nodes, lines: linkGraph(index, nodes, []), hidden: scope - nodes.length, scope };
 }
 
 export function radialGraph(index: MapIndex, center: Seed, { width, height }: Size, suggestions: readonly Suggestion[], expanded: boolean,
-  emphasisId?: string, selectedId?: string, neighborhood = radialNeighbors(index, center), { overviewScale = 1, branchPath }: {
-    overviewScale?: number; branchPath?: readonly string[];
+  emphasisId?: string, selectedId?: string, neighborhood = radialNeighbors(index, center), { overviewScale = 1, branchPath, forks = [] }: {
+    overviewScale?: number; branchPath?: readonly string[]; forks?: readonly RadialFork[];
   } = {}): StudioGraph {
   const branchId = branchPath?.at(-1);
-  if (branchPath && branchPath.length > 2) return deepBranchGraph(index, center, { width, height }, branchPath, neighborhood.second, selectedId, overviewScale);
+  if (branchPath && branchPath.length > 2) return deepBranchGraph(index, center, { width, height }, branchPath, neighborhood.second, forks, selectedId, overviewScale);
   const direct = new Set(neighborhood.direct);
   const focused = branchId && direct.has(branchId) ? branchId : undefined;
   const hints = suggestions.filter(({ from, to }) => from.id === center.id && index.byId.has(to.id) && !direct.has(to.id));

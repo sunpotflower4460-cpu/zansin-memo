@@ -67,9 +67,9 @@ function BranchNode({ group, index, atlas, note, onOpen }: { group: AtlasGroup; 
   </Pressable>;
 }
 
-export function StudioAtlasMindMap({ index, centerId, atlas, groups, limit, notes = false, count, countLabel = '中心からたどれるメモ', onOpen, onSearch }: {
+export function StudioAtlasMindMap({ index, centerId, atlas, groups, limit, notes = false, count, countLabel = '中心からたどれるメモ', originLabel = '中心のメモ', onOpen, onSearch }: {
   index: MapIndex; centerId: string; atlas?: Atlas; groups: readonly AtlasGroup[]; limit: number; notes?: boolean;
-  count: number; countLabel?: string; onOpen: OpenGroup; onSearch: (onReturn: () => void) => void;
+  count: number; countLabel?: string; originLabel?: string; onOpen: OpenGroup; onSearch: (onReturn: () => void) => void;
 }) {
   const { width, fontScale } = useWindowDimensions();
   const search = React.useRef<View>(null);
@@ -91,7 +91,7 @@ export function StudioAtlasMindMap({ index, centerId, atlas, groups, limit, note
       <View testID="studio-atlas-origin" style={[styles.origin, !paired && !single && entries.length > 0 && styles.wideOrigin]}>
         <View style={styles.originBadge}>
           <Ionicons name="locate-outline" size={15} color="#d9e6d9" aria-hidden />
-          <Text style={styles.originLabel}>中心のメモ</Text>
+          <Text style={styles.originLabel}>{originLabel}</Text>
         </View>
         <Text accessibilityRole="header" numberOfLines={2} style={styles.originTitle}>{toSeedSnippet(index.byId.get(centerId)!, 64)}</Text>
       </View>
