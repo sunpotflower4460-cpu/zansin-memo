@@ -21,6 +21,7 @@ import { StudioAtlas, type StudioAtlasView } from './StudioAtlas';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
 import { StudioNoteList } from './StudioNoteList';
 import { StudioMapPreview, StudioSkyPreview } from './StudioPreviews';
+import { routePageSize, StudioRouteDiagram } from './StudioRouteDiagram';
 import { IconButton, StudioAction, StudioSegments, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
 
 const layouts = [
@@ -29,7 +30,6 @@ const layouts = [
   { id: 'list', label: '一覧', accessibilityLabel: 'つながり一覧', preview: <StudioMapPreview mode="list" /> },
 ] as const;
 const noPlacements: readonly StudioPlacement[] = [];
-const pathPage = 12;
 
 function DockButton({ label, text, icon, onPress, primary, focusRef }: {
   label: string; text: string; icon: StudioIcon; onPress: () => void; primary?: boolean; focusRef?: React.Ref<View>;
@@ -43,7 +43,8 @@ function DockButton({ label, text, icon, onPress, primary, focusRef }: {
 
 type Drawer = 'atlas' | 'nearby' | 'forks' | 'relations' | 'path' | 'actions' | 'settings' | 'connect';
 type BranchPosition = { path: readonly string[]; visit: number };
-type OpenBranch = BranchPosition & { previous?: readonly BranchPosition[] };
+type BranchReturn = { branch?: BranchPosition; selectedId: string };
+type OpenBranch = BranchPosition & { previous?: readonly BranchReturn[] };
 type Arrangement = {
   centerId: string; selectedId: string; expanded: boolean; wasFullScreen: boolean;
   initial: readonly StudioPlacement[]; points: StudioPlacement[]; history: StudioPlacement[][];
@@ -98,7 +99,6 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const [branchStart, setBranchStart] = React.useState<string>();
   const [savedBranch, setSavedBranch] = React.useState<{ center: string; from: string; to: string }>();
   const [fitRequest, setFitRequest] = React.useState(0);
-  const [pathLimit, setPathLimit] = React.useState(pathPage);
   const closeButton = React.useRef<View>(null);
   const readButton = React.useRef<View>(null);
   const settingsButton = React.useRef<View>(null);
@@ -128,7 +128,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const branchNotes = React.useMemo(() => storedBranch ? radialBranch(index, storedBranch.path) : [], [index, storedBranch]);
   const branchPath = branchNotes.length ? storedBranch?.path : undefined;
   const branchId = branchPath?.at(-1);
-  const previousBranch = storedBranch?.previous?.at(-1);
+  const previousView = storedBranch?.previous?.at(-1);
+  const previousBranch = previousView?.branch;
   const returnPath = React.useMemo(() => {
     const path = previousBranch?.path ?? (storedBranch?.previous === undefined ? branchPath?.slice(0, -1) : undefined);
     return path && radialBranch(index, path).length ? path : undefined;
@@ -281,7 +282,6 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
 
   function open(next: Drawer, trigger = readButton.current) {
     restoreFocus.current = trigger;
-    if (next === 'path') setPathLimit(pathPage);
     setDrawer(next);
   }
 
@@ -327,6 +327,17 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     chooseNode(id);
   }
 
+  function chooseRouteFork(from: string, id: string) {
+    const stop = pathIds?.indexOf(from) ?? -1;
+    if (!canOpenBranch || !pathIds || stop < 0 || !index.adjacent.get(from)?.has(id)) return;
+    setDrawer(undefined);
+    restoreFocus.current = pathButton.current ?? readButton.current;
+    setFitRequest((value) => value + 1);
+    if (stop === 0) rememberBranch();
+    else enterBranch(pathIds.slice(0, stop + 1));
+    onSelect(id);
+  }
+
   function toggleDepth() {
     if (expanded && pathIds && pathIds.length > 2) chooseNode(center.id);
     setDepth(!expanded);
@@ -350,9 +361,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
 
   function enterBranch(path: readonly string[]) {
     if (branchPath?.length === path.length && path.every((id, i) => id === branchPath[i])) return;
-    const previous = branchPath && storedBranch
-      ? [...(storedBranch.previous ?? []).slice(-30), { path: branchPath, visit: storedBranch.visit }]
-      : [];
+    const branch = branchPath && storedBranch ? { path: branchPath, visit: storedBranch.visit } : undefined;
+    const previous = [...(branch ? storedBranch?.previous ?? [] : []).slice(-30), { branch, selectedId: selected.id }];
     setBranch({ path, previous, visit: ++branchVisit.current });
   }
 
@@ -369,7 +379,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     triggerLightFeedback();
     if (returnPath && previousBranch) setBranch({ ...previousBranch, previous: storedBranch?.previous?.slice(0, -1) });
     else rememberBranch(returnPath);
-    onSelect(returnPath || local.direct.includes(branchId) || secondary.has(branchId) ? branchId : center.id);
+    const selection = previousView && index.byId.has(previousView.selectedId) ? previousView.selectedId : branchId;
+    onSelect(returnPath || local.direct.includes(selection) || secondary.has(selection) ? selection : center.id);
     requestAnimationFrame(() => focusControl(openBranchButton.current ?? closeBranchButton.current ?? readButton.current));
   }
 
@@ -467,7 +478,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       </View> : layout !== 'constellation' && <View style={styles.dock} testID="studio-map-selection">
         <View style={studioStyles.row}>
           {path ? <Pressable ref={pathButton} accessibilityRole="button" accessibilityLabel="つながりの経路を開く"
-            accessibilityHint={path.length > pathPage ? `${toSeedSnippet(center, 55)}から${path.length - 1}つ先までの経路`
+            accessibilityHint={path.length > routePageSize ? `${toSeedSnippet(center, 55)}から${path.length - 1}つ先までの経路`
               : path.map((seed) => toSeedSnippet(seed, 55)).join('、')} onPress={() => open('path', pathButton.current)}
             testID="studio-map-trail" style={({ pressed }) => [styles.pathButton, pressed && studioStyles.quiet]}>
             <View style={studioStyles.grow}>
@@ -570,26 +581,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
           <StudioNoteList index={index} selected={selected.id} scope={neighbors} details={edgeNotes} onPick={chooseFromDrawer}
             centersOnPick={centersOnPick} hint="地図で選びます" />
         </>}
-        {drawer === 'path' && path && <View style={styles.path}>{path.slice(0, pathLimit).map((seed, i) => {
-          const role = i === 0 ? '中心' : seed.id === selected.id ? '選択中' : '経由';
-          const annotation = i === 0 ? undefined : pathReasons.get(connectionId(path[i - 1].id, seed.id));
-          return <View key={seed.id}>
-            {i > 0 && <View style={styles.pathLink}>
-              {!!annotation && <Text style={studioStyles.muted}>{annotation}</Text>}
-            </View>}
-            <Pressable accessibilityRole="button" accessibilityLabel={`地図で「${toSeedSnippet(seed, 55)}」を選ぶ`}
-              onPress={() => chooseFromDrawer(seed.id)} style={({ pressed }) => [styles.pathStep, seed.id === selected.id && styles.activeRow, pressed && studioStyles.quiet]}>
-              <View style={styles.pathDot}><Ionicons name={i === 0 ? 'leaf-outline' : seed.id === selected.id ? 'checkmark' : 'ellipse-outline'} size={19} color={studioColors.green} /></View>
-              <View style={studioStyles.grow}>
-                <Text style={styles.selectionStatus}>{role}</Text>
-                <Text style={studioStyles.text}>{toSeedSnippet(seed, 70)}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={studioColors.green} />
-            </Pressable>
-          </View>;
-        })}
-          {path.length > pathLimit && <StudioAction label="経路の続きを表示" icon="chevron-down" onPress={() => setPathLimit((value) => value + pathPage)} />}
-        </View>}
+        {drawer === 'path' && path && <StudioRouteDiagram index={index} path={path} reasons={pathReasons}
+          next={canOpenBranch ? continuations : undefined} onSelect={chooseFromDrawer} onFork={chooseRouteFork} />}
         {drawer === 'actions' && <View style={studioStyles.card}>
           <Text accessibilityRole="header" style={studioStyles.subtitle}>{toSeedSnippet(selected, 60)}</Text>
           {!atCenter && neighbors.length > 0 && <StudioAction label={connection.label} title={connection.text} icon={connection.icon}
@@ -629,7 +622,6 @@ const styles = StyleSheet.create({
   dockText: { flexShrink: 1, fontSize: 12, lineHeight: 17, fontWeight: '700', color: studioColors.green, textAlign: 'center' },
   previewBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingLeft: 10,
     backgroundColor: studioColors.soft, borderRadius: 12 },
-  activeRow: { backgroundColor: studioColors.soft, borderColor: '#b8c8b4' },
   pathButton: { flex: 1, minWidth: 0, flexDirection: 'row', minHeight: 44, alignItems: 'center', gap: 7,
     paddingHorizontal: 8, paddingVertical: 3, borderRadius: 9, backgroundColor: studioColors.soft },
   trail: { flexDirection: 'row', alignItems: 'center', gap: 4 },
@@ -637,11 +629,6 @@ const styles = StyleSheet.create({
   trailLabel: { color: studioColors.green, fontSize: 11, lineHeight: 15, fontWeight: '700', flexShrink: 1 },
   trailLink: { width: 10, height: 1, backgroundColor: '#648774' },
   trailEnd: { width: 6, height: 6, borderRadius: 3, backgroundColor: studioColors.green },
-  path: { paddingVertical: 2 },
-  pathStep: { flexDirection: 'row', alignItems: 'center', minHeight: 60, gap: 10, padding: 8, borderWidth: 1, borderColor: studioColors.rule,
-    borderRadius: 12, backgroundColor: studioColors.surface },
-  pathDot: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: studioColors.soft },
-  pathLink: { minHeight: 21, borderLeftWidth: 2, borderLeftColor: '#9cb19e', marginLeft: 25, paddingLeft: 13, justifyContent: 'center', paddingVertical: 6 },
   appearanceTitle: { color: studioColors.text, fontSize: 14, fontWeight: '700', lineHeight: 20, paddingHorizontal: 2 },
   palettes: { flexDirection: 'row', gap: 6 },
   palette: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 60, padding: 4, borderRadius: 11, gap: 2, borderWidth: 1 },

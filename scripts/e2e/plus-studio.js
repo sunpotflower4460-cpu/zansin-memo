@@ -71,6 +71,12 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     await heading('つながりの経路').waitFor();
     await page.getByText('思い出を呼び戻す手がかり', { exact: true }).filter({ visible: true }).waitFor();
     await page.getByText('同じ散歩を音と写真で記録した', { exact: true }).filter({ visible: true }).waitFor();
+    const forkCards = page.getByTestId('studio-route-fork-note');
+    const previewCount = await forkCards.count();
+    await button(/^「散歩の記録」のほかの枝 \d+件を表示$/).press('Space');
+    assert.ok(await forkCards.count() > previewCount);
+    await button('「散歩の記録」のほかの枝をたたむ').press('Space');
+    assert.equal(await forkCards.count(), previewCount);
     await shot('16-path');
     await button('地図で「雨の日の音」を選ぶ').click();
     await heading('雨の日の音').waitFor();
@@ -412,6 +418,15 @@ async function checkDenseSmallMap(browser) {
       assert.ok(box && box.width >= 44 && box.height >= 44, 'each dock action has a 44px touch target');
     }
     if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, '14-small-dense.png'), animations: 'disabled' });
+
+    await button('つながりの経路を開く').tap();
+    await button(/^「散歩の記録」のほかの枝 \d+件を表示$/).press('Space');
+    const pagedForks = page.getByTestId('studio-route-fork-note');
+    const firstPageCount = await pagedForks.count();
+    await button('「散歩の記録」の残りの枝をさらに表示').press('Space');
+    assert.ok(await pagedForks.count() > firstPageCount);
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'studio-route-fork-note');
+    await button('地図の操作画面を閉じる').tap();
 
     await button('地図を拡大').tap();
     const folded = canvas.getByTestId('studio-map-folded-branch');

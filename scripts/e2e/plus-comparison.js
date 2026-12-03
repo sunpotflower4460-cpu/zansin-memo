@@ -190,7 +190,25 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     for (const note of ['旅のしおり', '朝の散歩', '港の写真', '旅の便り', '便りの宛名', '次の旅の約束']) {
       await button(`地図で「${note}」を選ぶ`).waitFor();
     }
-    await button('地図の操作画面を閉じる').click();
+    const routeDiagram = page.getByTestId('studio-route-diagram');
+    await routeDiagram.getByRole('button', { name: '「旅のしおり」から「町の市場」へ', exact: true }).waitFor();
+    await routeDiagram.getByRole('button', { name: '「旅の便り」から「便りの題名」へ', exact: true }).press('Space');
+    await mapNote('便りの題名').waitFor();
+    assert.equal(await mapNote('便りの題名').getAttribute('aria-pressed'), 'true');
+    await page.getByTestId('studio-map-trail').getByText('旅のしおり', { exact: true }).waitFor();
+    const branchReturn = canvas.getByTestId('studio-map-branch-return');
+    await branchReturn.getByText('便りの宛名', { exact: true }).waitFor();
+    await button('つながりの経路を開く').click();
+    await routeDiagram.getByRole('button', { name: '「便りの題名」から「便りの書き出し」へ', exact: true }).click();
+    await mapNote('便りの書き出し').waitFor();
+    assert.equal(await mapNote('便りの書き出し').getAttribute('aria-pressed'), 'true');
+    await branchReturn.getByText('旅の便り', { exact: true }).waitFor();
+    await branchReturn.click();
+    await mapNote('便りの題名').waitFor();
+    assert.equal(await mapNote('便りの題名').getAttribute('aria-pressed'), 'true');
+    await branchReturn.click();
+    await mapNote('次の旅の約束').waitFor();
+    assert.equal(await mapNote('次の旅の約束').getAttribute('aria-pressed'), 'true');
     await canvas.getByRole('button', { name: '便りの題名', exact: true }).click();
     await button('つながりの経路を開く').click();
     await button('地図で「旅の便り」を選ぶ').waitFor();
@@ -206,7 +224,6 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     const forkPosition = await titleNote.boundingBox();
     await button('「便りの題名」の枝を開く。1件').click();
     await mapNote('便りの書き出し').waitFor();
-    const branchReturn = canvas.getByTestId('studio-map-branch-return');
     await branchReturn.getByText('便りの宛名', { exact: true }).waitFor();
     assert.equal(await canvas.getByTestId('studio-map-next-connection').count(), 1);
     // Reopening the first fork gives it a fresh view and keeps its earlier zoom for Back.
