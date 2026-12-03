@@ -3,6 +3,7 @@ import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Platform, Scrol
 import type { CraftIdea } from '../domain/plus/craft';
 import { ideaExcerpt } from '../domain/plus/ideaDraw';
 import { theme } from '../styles/theme';
+import { triggerLightFeedback } from '../utils/feedback';
 import { createId } from '../utils/ids';
 import { StudioCraftMark } from './StudioCraftVisuals';
 import { drawLocalIdea, localIdeaAvailability } from './studioLanguage';
@@ -25,6 +26,7 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
   const [notice, setNotice] = React.useState('');
   const [aiReady, setAIReady] = React.useState<boolean>();
   const pending = React.useRef(false);
+  const drawnRecipes = React.useRef(new Set<string>());
   const mounted = React.useRef(true);
   const reduceMotion = React.useRef(true);
   const reveal = React.useRef(new Animated.Value(1)).current;
@@ -53,20 +55,27 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
   const excerpt = ideaExcerpt(value.body, 92);
   const summary = value.summary ?? (excerpt === value.body.trim() ? excerpt : `${excerpt}…`);
   const locked = saving || thinking;
+  const canAct = !locked && canDraw();
   const canChoose = card?.id !== initialId;
 
-  function select(id?: string) { setSelectedId(id); setReading(false); setNotice(''); }
+  function select(id?: string) {
+    triggerLightFeedback();
+    setSelectedId(id); setReading(false); setNotice('');
+  }
 
   function revealCard(card: DrawnCard<T>) {
     onDraw(card); select(card.id);
     if (Platform.OS === 'web' ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : reduceMotion.current) return;
     reveal.setValue(0);
-    Animated.timing(reveal, { toValue: 1, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
+    Animated.timing(reveal, { toValue: 1, duration: 120, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
   }
 
   function drawRecipe() {
-    if (pending.current || !canDraw() || !available.length) return;
-    const next = available[Math.floor(Math.random() * available.length)];
+    if (pending.current || !canDraw()) return;
+    const remaining = available.filter(({ id }) => !drawnRecipes.current.has(id));
+    if (!remaining.length) return;
+    const next = remaining[Math.floor(Math.random() * remaining.length)];
+    drawnRecipes.current.add(next.id);
     revealCard({ ...next, kind: 'recipe' });
   }
 
@@ -108,8 +117,8 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
     <StudioTitle title="別案を引く" back={{ label: backLabel, onPress: onBack, disabled: saving }} />
     <View style={styles.stack}>
       <View aria-hidden style={[styles.layer, styles.far]} /><View aria-hidden style={[styles.layer, styles.near]} />
-      <Animated.View style={[styles.card, card && styles.drawn, { opacity: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.62, 1] }),
-        transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) }] }]}>
+      <Animated.View style={[styles.card, card && styles.drawn, {
+        transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }] }]}>
         <View style={styles.navigator}>
           {!!cards.length && <IconButton label="前のカード" icon="chevron-back" disabled={locked || position === 0}
             onPress={() => select(cards[position - 2]?.id)} />}
@@ -129,18 +138,18 @@ export function StudioIdeaDeck<T extends DeckIdea>({ original, cards, recipeOpti
     </View>
     {position > 0 && <StudioAction label={originLabel + 'に戻る'} icon="return-up-back-outline" plain disabled={locked} onPress={() => select()} />}
     {recipeOptions.length > 0 && <StudioAction label={cards.some((item) => item.kind === 'recipe') ? 'レシピでもう一案' : 'レシピで引く'}
-      icon="dice-outline" primary={!canChoose} disabled={locked || !available.length || !canDraw()} onPress={drawRecipe} />}
+      icon="dice-outline" primary={!canChoose} disabled={!available.length || !canAct} onPress={drawRecipe} />}
     {recipeOptions.length > 0 && !available.length && <Text style={studioStyles.muted}>このレシピの別案はすべて引きました。</Text>}
     {allowsAI && <>
       {aiReady ? <StudioAction label={cards.some((item) => item.kind === 'on_device') ? '端末内AIでもう一案' : '端末内AIで引く'}
-        icon="sparkles-outline" primary={!recipeOptions.length && !canChoose} disabled={locked || !canDraw()} onPress={() => void drawAI()} /> :
+        icon="sparkles-outline" primary={!recipeOptions.length && !canChoose} disabled={!canAct} onPress={() => void drawAI()} /> :
         <Text style={studioStyles.muted}>{aiReady === undefined ? '端末内AIを確認中' : '端末内AIは対応するiPhoneで使えます。'}</Text>}
       {aiReady && <Text style={styles.scope}>{aiScope}</Text>}
     </>}
     {thinking && <View style={studioStyles.row}><ActivityIndicator color={studioColors.green} />
       <Text accessibilityLiveRegion="polite" style={studioStyles.status}>別案を引いています</Text></View>}
     {!!notice && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{notice}</Text>}
-    {canChoose && <StudioAction label={useLabel} icon="checkmark" primary disabled={locked || !canDraw()}
+    {canChoose && <StudioAction label={useLabel} icon="checkmark" primary disabled={!canAct}
       onPress={() => void choose()} />}
   </ScrollView>;
 }

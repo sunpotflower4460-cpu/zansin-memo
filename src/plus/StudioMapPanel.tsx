@@ -9,7 +9,7 @@ import { radialGroups } from '../domain/plus/studioAtlas';
 import { radialBranch, radialNeighbors } from '../domain/plus/studioGraph';
 import type { Seed } from '../domain/types';
 import { showConfirm } from '../utils/confirm';
-import { triggerSuccessFeedback } from '../utils/feedback';
+import { triggerLightFeedback, triggerSuccessFeedback } from '../utils/feedback';
 import { toSeedSnippet } from '../utils/seedText';
 import { buttonSelectionProps, focusControl } from './PlusUI';
 import { StudioBranchBrowser } from './StudioBranchBrowser';
@@ -270,6 +270,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   }
 
   function changeBranch(nextId?: string) {
+    triggerLightFeedback();
     setOpenBranches((before) => {
       const next = new Map(before);
       next.delete(center.id);

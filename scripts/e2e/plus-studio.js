@@ -49,6 +49,7 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     assert.equal(await tab('記録').count(), 0);
     await button('地図を検索').click();
     await heading('メモを探す').waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '地図のメモを探す');
     await button('検索を閉じる').click();
     await button('全画面を閉じる').waitFor();
     await shot('08-full-map');

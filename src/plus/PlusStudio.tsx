@@ -255,7 +255,7 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
       <StudioTitle title={pick === 'ai' ? '起点のメモを選ぶ' : 'メモを探す'}>
         <IconButton label="検索を閉じる" icon="close" onPress={closePick} />
       </StudioTitle>
-      <StudioNoteList index={index} selected={pick === 'ai' ? focusId : selected.id}
+      <StudioNoteList index={index} selected={pick === 'ai' ? focusId : selected.id} autoFocus
         onRead={pick === 'map' ? (id, onReturn) => { Keyboard.dismiss(); onRead(id, onReturn, '検索結果に戻る'); } : undefined}
         recent={pick === 'map' ? recent.map(({ seed, position }) => ({ seed, onPress: () => {
           restoreVisit(position); closePick(); setNotice(undefined);

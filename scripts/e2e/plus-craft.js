@@ -191,16 +191,19 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('レシピで引く').click();
     const firstDraw = await deckTitle.textContent();
     await shot('draw-revealed');
-    const drawn = [firstDraw];
-    for (let i = 0; i < 2; i++) {
-      await button('レシピでもう一案').click();
-      drawn.push(await deckTitle.textContent());
-    }
+    const another = button('レシピでもう一案');
+    await another.evaluate((control) => {
+      const random = Math.random;
+      try { Math.random = () => 0; control.click(); control.click(); control.click(); }
+      finally { Math.random = random; }
+    });
+    await page.waitForFunction(() => document.querySelector('[aria-label="レシピでもう一案"]')?.getAttribute('aria-disabled') === 'true');
+    const lastDraw = await deckTitle.textContent();
+    await button('前のカード').press('Space');
+    const middleDraw = await deckTitle.textContent();
+    const drawn = [firstDraw, middleDraw, lastDraw];
     assert.equal(new Set(drawn).size, 3);
     assert.ok(drawn.every((title) => title.startsWith('音のあとに写真が届く便り・')));
-    assert.equal(await button('レシピでもう一案').isDisabled(), true);
-    await button('前のカード').press('Space');
-    assert.equal(await deckTitle.textContent(), drawn[1]);
     await button('元の案に戻る').click();
     assert.equal(await deckTitle.textContent(), '音のあとに写真が届く便り');
     await button('次のカード').click();
@@ -347,9 +350,60 @@ const key = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     assert.deepEqual(external, []);
     assert.deepEqual(errors, []);
     await checkManyAtlasBranches(browser);
-    console.log('PASS responsive branch diagram, long routes and returning to added branches, workbench, saved work and its sources');
+    await checkContinuousDraft(browser);
+    console.log('PASS branch navigation, recipe draws, draft autosave and retry, saved work and its sources');
   } finally { await browser.close(); }
 })().catch((error) => { console.error(error); process.exitCode = 1; });
+
+async function checkContinuousDraft(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 740 }, locale: 'ja-JP' });
+  try {
+    await page.addInitScript((key) => {
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        if (name === key && window.blockDraftWrite) throw new Error('draft save interrupted');
+        return setItem.call(this, name, value);
+      };
+    }, key);
+    await page.goto(url);
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('無料と Plus を比較').click();
+    await button('例の庭を開く').click();
+    await page.getByRole('switch', { name: 'Plus を試す' }).click();
+    await page.getByRole('tab', { name: 'その他', exact: true }).click();
+    await button('アトリエを開く').click();
+    await button('新しいアトリエ').click();
+    const input = page.getByLabel('アトリエの下書き');
+    await input.waitFor();
+    const read = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)).atelierDrafts[0].text, key);
+    await page.clock.install();
+    await page.clock.pauseAt(Date.now() + 1000);
+    let text = '';
+    for (let i = 1; i <= 12; i++) {
+      text += `窓辺で見たこと ${i}。\n`;
+      await input.evaluate((field, value) => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, value);
+        field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+      }, text);
+      await page.clock.runFor(150);
+    }
+    assert.equal(await input.inputValue(), text);
+    const saved = await read();
+    assert.ok(saved && saved !== text && text.startsWith(saved), 'continuous typing is saved before the first pause');
+    await page.evaluate(() => { window.blockDraftWrite = true; });
+    await page.clock.resume();
+    await button('下書きを保存').click();
+    await page.getByText('下書きを保存できませんでした。入力は残っています。', { exact: true }).waitFor();
+    assert.equal(await input.inputValue(), text);
+    assert.equal(await read(), saved);
+    await page.evaluate(() => { window.blockDraftWrite = false; });
+    await button('下書きを保存').click();
+    await page.getByText('下書きを保存しました', { exact: true }).waitFor();
+    assert.equal(await read(), text);
+  } finally {
+    await page.close();
+  }
+}
 
 async function checkManyAtlasBranches(browser) {
   const page = await browser.newPage({ viewport: { width: 320, height: 568 }, locale: 'ja-JP' });
