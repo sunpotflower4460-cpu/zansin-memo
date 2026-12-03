@@ -188,6 +188,14 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const trailStops = path && (abbreviated ? [path[0], path.at(-2)!] : path.slice(0, -1));
   const continuations = canOpenBranch && selectedRoute ? radialBranch(index, selectedRoute) : [];
   const offeredBranch = selected.id === branchId ? 0 : continuations.length;
+
+  function hasUnshownBranch(id: string, shown: ReadonlySet<string>) {
+    if (id === branchId) return false;
+    if (id === selected.id) return continuations.some((note) => !shown.has(note.id));
+    const route = routeTo(id);
+    return !!route && radialBranch(index, route).some((note) => !shown.has(note.id));
+  }
+
   const relation = edgeNotes.get(pathIds?.at(-2) ?? center.id);
   const status = pending ? '未保存の候補' : atCenter ? '中心のメモ' : '選んだメモ';
 
@@ -364,8 +372,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
 
   const connection = { label: 'このメモのつながり', text: `つながり ${neighbors.length}件`, icon: 'git-network-outline' as const,
     onPress: () => open('relations', relationButton.current) };
-  const primary = pending ? { label: '候補の理由を開く', text: '理由を見る', icon: 'sparkles-outline' as const, onPress: () => onReview(pending) }
-    : !atCenter ? { label: 'ここを中心にする', text: '中心にする', icon: 'locate-outline' as const, onPress: () => onFocus(selected.id) }
+  const noteAction = pending ? { label: '候補の理由を開く', text: '理由を見る', icon: 'sparkles-outline' as const, onPress: () => onReview(pending) }
+    : !atCenter ? { label: 'ここを中心にする', text: offeredBranch ? '中心へ' : '中心にする', icon: 'locate-outline' as const, onPress: () => onFocus(selected.id) }
       : neighbors.length ? connection : { label: 'つながるメモを書く', text: 'つなげて書く', icon: 'add' as const, onPress: () => onWrite(selected.id) };
   const drawerTitles = {
     atlas: '庭の全体図', settings: '地図の表示設定', nearby: branches ? '続きの枝' : 'つながるメモ',
@@ -397,6 +405,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         viewKey={editing ? 'arrangement' : viewKey} neighborhood={neighborhood} fitRequest={fitRequest}
         branch={branch && branchPath ? { path: branchPath, title: toSeedSnippet(branch, 55), onClose: foldBranch, button: closeBranchButton,
           forks, onForks: () => open('forks', forksButton.current), forksButton } : undefined}
+        hasUnshownBranch={canOpenBranch ? hasUnshownBranch : undefined}
         back={editing ? undefined : back} onDepth={neighborhood.second.length ? toggleDepth : undefined} moreButton={moreButton} foldedButton={foldedButton}
         fullScreen={editing ? undefined : { active: immersive, label: fullScreenLabel, onPress: toggleFullScreen }}
         placement={editing && arrangement ? arrangement.points : placement}
@@ -464,11 +473,11 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
           <Text style={[studioStyles.muted, studioStyles.grow]} numberOfLines={1}>{relation}</Text>
         </View>}
         <View style={styles.dockActions}>
-          <DockButton {...primary} primary focusRef={atCenter && neighbors.length ? relationButton : undefined} />
+          {offeredBranch > 0 && <DockButton primary label={`「${toSeedSnippet(selected, 55)}」の枝を開く。${offeredBranch}件`} text={`枝 +${offeredBranch}`}
+            icon="git-branch-outline" focusRef={openBranchButton} onPress={openBranch} />}
+          <DockButton {...noteAction} primary={!offeredBranch} focusRef={atCenter && neighbors.length ? relationButton : undefined} />
           <DockButton label="原文を開く" text="原文" icon="document-text-outline" focusRef={readButton}
             onPress={() => onRead(selected.id, () => focusControl(readButton.current))} />
-          {offeredBranch > 0 && <DockButton label={`「${toSeedSnippet(selected, 55)}」の枝を開く。${offeredBranch}件`} text={`枝 +${offeredBranch}`}
-            icon="git-branch-outline" focusRef={openBranchButton} onPress={openBranch} />}
           {!preview && !atCenter && <DockButton label="このメモからつなぐ" text="つなぐ" icon="git-branch-outline" focusRef={connectButton}
             onPress={() => open('connect', connectButton.current)} />}
         </View>

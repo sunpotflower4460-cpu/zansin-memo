@@ -30,6 +30,7 @@ type Arrange = { onPlace: (point: StudioPlacement) => void; onReject: () => void
 const initialCamera: Camera = { x: 0, y: 0, scale: 1 };
 const minScale = 0.64;
 const maxScale = 2.6;
+const continuationHint = '続きの枝を開けます';
 const limit = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
 function clampScale(scale: number) {
@@ -91,17 +92,19 @@ function foldedBranch(graph: StudioGraph, groups: readonly RadialGroup[], select
 }
 
 export function StudioMapCanvas({ index, center, selected, emphasisId, route, palette, suggestions, expanded, neighborhood, groups, viewKey,
-  back, branch, onDepth, onMore, moreButton, foldedButton, onAtlas, atlasButton, onSelect, fitRequest, placement, arrange, fullScreen }: {
+  back, branch, hasUnshownBranch, onDepth, onMore, moreButton, foldedButton, onAtlas, atlasButton, onSelect, fitRequest, placement, arrange, fullScreen }: {
   index: MapIndex; center: Seed; selected: string; emphasisId?: string; route?: readonly string[]; palette: StudioPreferences['palette'];
   suggestions: readonly Suggestion[]; expanded: boolean; neighborhood: RadialNeighborhood; groups?: readonly RadialGroup[]; viewKey: string;
   back?: { title: string; onPress: () => void }; onDepth?: () => void; onMore: (visibleIds: string[], groupId?: string) => void;
   branch?: { path: readonly string[]; title: string; onClose: () => void; button: React.Ref<View>;
     forks: readonly RadialFork[]; onForks: () => void; forksButton: React.Ref<View> };
+  hasUnshownBranch?: (id: string, shown: ReadonlySet<string>) => boolean;
   moreButton: React.Ref<View>; foldedButton: React.Ref<View>;
   onAtlas?: () => void; atlasButton: React.Ref<View>; onSelect: (id: string) => void; fitRequest: number;
   placement?: readonly StudioPlacement[]; arrange?: Arrange; fullScreen?: { active: boolean; label: string; onPress: () => void };
 }) {
   const { fontScale } = useWindowDimensions();
+  const continuationHintId = React.useId();
   const [{ width, height }, setSize] = React.useState({ width: 0, height: 0 });
   const [viewScale, setViewScale] = React.useState(1);
   const [translation] = React.useState(() => new Animated.ValueXY({ x: 0, y: 0 }));
@@ -139,6 +142,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
     [arrange, emphasisId, graph, groupsInView, nested, selected]);
   const omittedId = folded?.slot.seed.id;
   const visibleIds = React.useMemo(() => graph?.nodes.flatMap(({ seed }) => seed.id === omittedId ? [] : [seed.id]) ?? [], [graph, omittedId]);
+  const shownIds = React.useMemo(() => new Set(visibleIds), [visibleIds]);
   const edit = React.useRef({ arrange, placed, automatic, onSelect });
   edit.current = { arrange, placed, automatic, onSelect };
 
@@ -292,9 +296,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
   const focusRoute = lines.some(({ active }) => active);
   const hidden = React.useMemo(() => {
     if (!groupsInView) return graph?.hidden ?? 0;
-    const visible = new Set(visibleIds);
-    return groupsInView.reduce((total, { seedIds }) => total + seedIds.reduce((count, id) => count + Number(!visible.has(id)), 0), 0);
-  }, [graph, groupsInView, visibleIds]);
+    return groupsInView.reduce((total, { seedIds }) => total + seedIds.reduce((count, id) => count + Number(!shownIds.has(id)), 0), 0);
+  }, [graph, groupsInView, shownIds]);
   const hasCandidates = lines.some(({ line }) => line.suggested);
   const moved = viewScale !== 1;
   const shownByFold = viewScale > 1 ? 0 : folded?.count ?? 0;
@@ -310,6 +313,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
     measureSurface();
   }}
     style={[styles.canvas, { backgroundColor: colors.art, borderColor: colors.border }]}>
+    {Platform.OS === 'web' && hasUnshownBranch && <Text nativeID={continuationHintId} style={styles.hidden}>{continuationHint}</Text>}
     <View style={styles.gestureSurface} {...gestures.panHandlers}>
       {graph && <Animated.View style={[StyleSheet.absoluteFill, { transform: [
         { translateX: translation.x }, { translateY: translation.y }, { scale: magnification },
@@ -343,10 +347,13 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
             const fontSize = filled ? nested ? 14 : wide ? 15 : 17 : wide || parent ? 12 : 13;
             const labelText = studioMapLabel(title, Math.floor((nodeWidth - 16) / (fontSize * Math.min(fontScale, 1.28))));
             const moving = drag?.node.seed.id === seed.id;
+            const canExtend = !filled && !suggested && folded?.group.anchorId !== seed.id && hasUnshownBranch?.(seed.id, shownIds);
+            const context = suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の起点'
+              : fork ? `「${toSeedSnippet(fork, 40)}」から分かれるメモ` : depth ? `中心から${depth}つ先のメモ` : undefined;
             return <Pressable key={seed.id} testID={`studio-map-node-${seed.id}`} accessibilityRole="button"
               accessibilityLabel={`${title}${suggested ? '、未保存の候補' : ''}`}
-              accessibilityHint={suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の起点'
-                : fork ? `「${toSeedSnippet(fork, 40)}」から分かれるメモ` : depth ? `中心から${depth}つ先のメモ` : undefined}
+              accessibilityHint={canExtend ? [context, continuationHint].filter(Boolean).join('。') : context}
+              {...(Platform.OS === 'web' && canExtend ? { 'aria-describedby': continuationHintId } : undefined)}
               {...buttonSelectionProps(active)} onPressIn={() => { dragged.current = false; }}
               accessibilityActions={arrange ? [{ name: 'left', label: '左へ移動' }, { name: 'right', label: '右へ移動' },
                 { name: 'up', label: '上へ移動' }, { name: 'down', label: '下へ移動' }] : undefined}
@@ -374,8 +381,12 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
               {alternate && <View aria-hidden pointerEvents="none" style={[styles.pin, styles.forkPin, { backgroundColor: colors.bundle, borderColor: colors.line }]}>
                 <Ionicons name="git-branch-outline" size={10} color={colors.ink} />
               </View>}
-              {active && !filled && !suggested && !arrange && <View aria-hidden pointerEvents="none"
-                style={[styles.pin, styles.selectedPin, { backgroundColor: colors.center, borderColor: colors.art }]}>
+              {canExtend ? <View aria-hidden pointerEvents="none" testID="studio-map-continuation-mark"
+                style={[styles.pin, styles.trailingPin, { backgroundColor: active ? colors.center : colors.bundle,
+                  borderColor: active ? colors.art : colors.line }]}>
+                <Ionicons name="add" size={12} color={active ? colors.onCenter : colors.ink} />
+              </View> : active && !filled && !suggested && !arrange && <View aria-hidden pointerEvents="none"
+                style={[styles.pin, styles.trailingPin, { backgroundColor: colors.center, borderColor: colors.art }]}>
                 <Ionicons name="checkmark" size={10} color={colors.onCenter} />
               </View>}
               {arrange && <Ionicons aria-hidden name="move-outline" size={12} color={ink} style={styles.handle} />}
@@ -453,12 +464,13 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
 
 const styles = StyleSheet.create({
   canvas: { flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative', borderRadius: 16, borderWidth: 1, userSelect: 'none' },
+  hidden: { display: 'none' },
   gestureSurface: { ...StyleSheet.absoluteFillObject, ...Platform.select({ web: { touchAction: 'none' } }) },
   node: { position: 'absolute', paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
   centerNode: { borderRadius: 12 },
   pin: { position: 'absolute', top: -6, width: 17, height: 17, borderRadius: 9, borderWidth: 1,
     alignItems: 'center', justifyContent: 'center' },
-  selectedPin: { right: -4 },
+  trailingPin: { right: -4 },
   forkPin: { left: -4 },
   handle: { position: 'absolute', top: 4, right: 5, opacity: 0.63 },
   moving: { boxShadow: '0px 7px 14px rgba(21, 42, 31, 0.28)' },
