@@ -175,27 +175,25 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
     else setGroupId(undefined);
   }
   const screenTitle = selected ? toSeedSnippet(selected, 80) : group?.label ?? (topics ? '話題の星座' : 'つながりの星座');
-  const context = selected ? group?.label : group ? groupReason(group) : topics
-    ? '同じ話題のメモを見つける' : '保存した線でたどれるメモ';
+  const context = selected ? group?.label : group ? groupReason(group) : topics ? undefined : '保存した線でたどれるメモ';
   const selectedBody = selected ? buildMatchExcerpt(selected, noteQuery || (group?.basis === 'word' ? group.label : '')) : undefined;
 
   return <ScrollView ref={scroll} style={styles.root} contentContainerStyle={styles.content}
     keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets scrollEventThrottle={48}
     onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
-    <View testID="studio-constellation-sky" style={[styles.hero, { backgroundColor: colors.space }]}>
-      <View style={styles.heroRow}>
+    <View testID="studio-constellation-sky" style={styles.heading}>
+      <View style={studioStyles.row}>
         {group ? <IconButton label={selected ? '星座のメモへ戻る' : '星座の全体へ戻る'} icon="chevron-back" focusRef={back}
-          color={colors.ink} background={colors.rule} onPress={goBack} /> :
-          <View style={[styles.heroMark, { backgroundColor: colors.rule }]}><Ionicons name="sparkles-outline" size={21} color={colors.focus} /></View>}
+          onPress={goBack} /> : <Ionicons aria-hidden name="sparkles-outline" size={21} color="#37576b" />}
         <View style={studioStyles.grow}>
-          {selected && <Text style={[styles.caption, { color: colors.dim }]}>{context}</Text>}
-          <Text accessibilityRole="header" style={[styles.heroTitle, { color: colors.ink }]}>{screenTitle}</Text>
+          {selected && <Text style={studioStyles.muted}>{context}</Text>}
+          <Text accessibilityRole="header" style={styles.headingTitle}>{screenTitle}</Text>
         </View>
         {!selected && <IconButton label={fullScreen.label} icon={fullScreen.active ? 'contract-outline' : 'expand-outline'} focusRef={returnTo}
-          color={colors.ink} background={colors.rule} onPress={fullScreen.onPress} />}
+          onPress={fullScreen.onPress} />}
       </View>
-      {!selected && <Text style={[styles.heroSub, { color: colors.dim }]}>{context}</Text>}
-      {group && !selected && <Text style={[styles.caption, { color: colors.focus }]}>
+      {!selected && context && <Text style={studioStyles.muted}>{context}</Text>}
+      {group && !selected && <Text style={styles.count}>
         {noteQuery ? `${group.seedIds.length}件のうち ${notes.length}件が一致` : `${group.seedIds.length}件のメモ`}
       </Text>}
     </View>
@@ -213,10 +211,10 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
           return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={label}
             accessibilityHint={`${hits?.length ?? entry.seedIds.length}件。 ${groupBasis(entry)}。 ${sample}`} onPress={() => enter(entry, hits ? query : '')}
             style={({ pressed }) => [styles.topicRow, pressed && styles.pressed]}>
-            <View style={styles.topicMark}><Ionicons name={entry.linked ? 'git-branch-outline' : 'star-outline'} size={19} color="#37576b" /></View>
+            <Ionicons aria-hidden style={styles.topicMark} name={entry.linked ? 'git-branch-outline' : 'star-outline'} size={18} color="#37576b" />
             <View style={studioStyles.grow}>
               <Text numberOfLines={2} style={styles.rowTitle}>{entry.label}</Text>
-              <Text style={styles.topicBasis}>{groupBasis(entry)}{!topics && current ? ' · 今の中心を含む' : ''}</Text>
+              {!topics && current && <Text style={styles.topicBasis}>今の中心を含む</Text>}
               {!!sample && <Text numberOfLines={2} style={styles.excerpt}>{sample}</Text>}
             </View>
             <Text style={styles.count}>{hits ? `一致 ${hits.length}件` : `${entry.seedIds.length}件`}</Text>
@@ -229,7 +227,7 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
     </>}
     {group && !selected && <>
       <View style={studioStyles.row}>
-        <StudioAction label={plot === undefined ? '星の図を見る' : 'メモで読む'} icon={plot === undefined ? 'sparkles-outline' : 'list-outline'}
+        <StudioAction label={plot === undefined ? '星の図を見る' : 'メモで読む'} icon={plot === undefined ? 'sparkles-outline' : 'list-outline'} plain
           onPress={() => setPlot(plot === undefined ? 0 : undefined)} />
         <IconButton label={filterOpen ? '星座の検索を閉じる' : 'この星座のメモを探す'} icon={filterOpen ? 'close' : 'search-outline'}
           onPress={() => { setFilterOpen(!filterOpen); if (filterOpen) { setFilter(''); setPlot(plot === undefined ? undefined : 0); } }} />
@@ -273,24 +271,20 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0 },
   content: { gap: 9, paddingBottom: 12 },
-  hero: { borderRadius: 16, padding: 11, gap: 5 },
-  heroRow: { flexDirection: 'row', gap: 9, alignItems: 'center' },
-  heroMark: { width: 37, height: 37, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  heroTitle: { fontFamily: theme.fonts.serif, fontSize: 23, lineHeight: 29, fontWeight: '700' },
-  heroSub: { fontSize: 14, lineHeight: 20, paddingHorizontal: 2 },
-  caption: { fontSize: 12, lineHeight: 17, fontWeight: '600', paddingHorizontal: 2 },
-  list: { borderWidth: 1, borderBottomWidth: 0, borderColor: studioColors.rule, borderRadius: 13, overflow: 'hidden' },
-  topicRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 11, paddingHorizontal: 9, minHeight: 58,
-    backgroundColor: studioColors.surface, borderBottomWidth: 1, borderBottomColor: studioColors.rule },
+  heading: { paddingHorizontal: 5, gap: 3 },
+  headingTitle: { fontFamily: theme.fonts.serif, color: studioColors.text, fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule },
+  topicRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, paddingVertical: 10, paddingHorizontal: 5, minHeight: 58,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   rowTitle: { color: studioColors.text, fontWeight: '700', fontSize: 16, lineHeight: 22 },
   topicBasis: { color: '#3d5968', fontWeight: '600', fontSize: 12, lineHeight: 18 },
   excerpt: { color: studioColors.muted, fontSize: 13, lineHeight: 19 },
   count: { color: '#3d5968', fontSize: 13, lineHeight: 22, fontWeight: '700' },
   pressed: { backgroundColor: studioColors.soft },
-  topicMark: { width: 32, height: 32, borderRadius: 10, backgroundColor: '#e6edf0', alignItems: 'center', justifyContent: 'center' },
-  starMark: { width: 25, height: 25, borderRadius: 9, backgroundColor: '#e6edf0', alignItems: 'center', justifyContent: 'center' },
+  topicMark: { marginTop: 2 },
+  starMark: { width: 25, height: 25, alignItems: 'center', justifyContent: 'center' },
   noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, minHeight: 53, padding: 9,
-    backgroundColor: studioColors.surface, borderBottomWidth: 1, borderBottomColor: studioColors.rule },
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   noteDetail: { gap: 12, paddingTop: 4 },
   noteBody: { color: studioColors.text, backgroundColor: studioColors.surface, padding: 13, borderRadius: 12, fontSize: 16, lineHeight: 25 },
   relatedTitle: { color: studioColors.text, fontSize: 15, fontWeight: '700', lineHeight: 21 },

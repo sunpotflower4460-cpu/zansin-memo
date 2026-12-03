@@ -93,12 +93,12 @@ export function StudioAtlasOutline({ index, centerId, atlas, onPick }: { index: 
 }
 
 const styles = StyleSheet.create({
-  outline: { gap: 6 },
+  outline: { gap: 3 },
   sectionTitle: { marginTop: 7, marginHorizontal: 4, color: studioColors.green, fontSize: 13, lineHeight: 19, fontWeight: '700' },
-  group: { backgroundColor: studioColors.surface, borderRadius: 11, borderWidth: 1, borderColor: studioColors.rule, overflow: 'hidden' },
-  origin: { backgroundColor: studioColors.soft, borderColor: '#c1d2bf' },
+  group: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
+  origin: { backgroundColor: studioColors.soft, borderRadius: 8 },
   branchHeader: { flexDirection: 'row', alignItems: 'stretch' },
-  disclosure: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRightWidth: 1, borderColor: studioColors.rule },
+  disclosure: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   open: { backgroundColor: studioColors.soft },
   row: { flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 9, paddingVertical: 5, gap: 7,
     flexDirection: 'row', alignItems: 'center' },

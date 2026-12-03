@@ -12,7 +12,7 @@ import { createId } from '../utils/ids';
 import { toSeedSnippet } from '../utils/seedText';
 import { failureText } from '../utils/failureText';
 import { PlusInput, focusControl } from './PlusUI';
-import { craftMaterialMarks, StudioCraftMark } from './StudioCraftVisuals';
+import { craftMaterialMarks } from './StudioCraftVisuals';
 import { useReasonDraft } from './reasonDrafts';
 import { IconButton, StudioAction, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
@@ -41,18 +41,14 @@ export function StudioMaterialAction({ materials, id, onChange }: {
 export function StudioMaterialBar({ materials }: { materials: StudioMaterials }) {
   const opener = React.useRef<View>(null);
   if (!materials.notes.length) return null;
-  const both = materials.notes.length === materialLimit;
   const title = materials.notes.map((seed) => toSeedSnippet(seed, 22)).join('、');
   return <Pressable ref={opener} accessibilityRole="button" accessibilityLabel="選んだ素材を開く" accessibilityHint={title}
     onPress={() => materials.open(() => focusControl(opener.current))}
     style={({ pressed }) => [styles.bar, pressed && studioStyles.quiet]}>
-    <Ionicons name="layers-outline" color={studioColors.green} size={19} />
-    <View style={studioStyles.grow}>
-      <Text style={styles.barLabel}>素材 {materials.notes.length}枚</Text>
-      <Text numberOfLines={1} style={styles.barText}>{title}</Text>
-    </View>
-    <Text style={styles.barLabel}>{both ? '読み比べる' : '確認する'}</Text>
-    <Ionicons name="chevron-forward" color={studioColors.green} size={15} />
+    <Ionicons aria-hidden name="layers-outline" color={studioColors.green} size={17} />
+    <Text style={styles.barLabel}>素材 {materials.notes.length}枚</Text>
+    <Text numberOfLines={1} style={[styles.barText, studioStyles.grow]}>{title}</Text>
+    <Ionicons aria-hidden name="chevron-forward" color={studioColors.green} size={15} />
   </Pressable>;
 }
 
@@ -105,9 +101,9 @@ export function StudioMaterialReview({ materials, writer, canUse, connection, ac
         const appearance = craftMaterialMarks[i];
         return <View key={note.id} style={[styles.material, { borderColor: appearance.border }]}>
           <View style={studioStyles.row}>
-            <StudioCraftMark {...appearance} size={34} />
+            <Ionicons aria-hidden name={appearance.icon} size={18} color={appearance.ink} />
             <Text accessibilityRole="header" style={[styles.materialTitle, studioStyles.grow]}>{title}</Text>
-            <IconButton label={`「${title}」を素材から外す`} icon="close" color={appearance.ink} background={appearance.fill}
+            <IconButton label={`「${title}」を素材から外す`} icon="close" color={appearance.ink}
               disabled={busy} onPress={() => materials.toggle(note.id)} />
           </View>
           <Text selectable style={styles.quote}>{full ? note.body : preview}</Text>
@@ -148,14 +144,14 @@ export function materialConnection(notes: readonly Seed[], connections: readonly
 }
 
 const styles = StyleSheet.create({
-  bar: { width: '100%', maxWidth: 840, alignSelf: 'center', minHeight: 52, paddingVertical: 5, paddingHorizontal: 14, gap: 8,
-    flexDirection: 'row', alignItems: 'center', backgroundColor: studioColors.soft, borderTopWidth: 1, borderTopColor: '#ccdacb' },
+  bar: { width: '100%', maxWidth: 840, alignSelf: 'center', minHeight: 44, paddingVertical: 5, paddingHorizontal: 14, gap: 8,
+    flexDirection: 'row', alignItems: 'center', backgroundColor: studioColors.soft, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule },
   barLabel: { color: studioColors.green, fontSize: 12, lineHeight: 17, fontWeight: '700' },
   barText: { color: studioColors.text, fontSize: 13, lineHeight: 18 },
   cards: { gap: 8 },
   sideBySide: { flexDirection: 'row', alignItems: 'flex-start' },
-  material: { flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 9, gap: 5, borderWidth: 1, borderColor: studioColors.rule,
-    borderRadius: 13, backgroundColor: studioColors.surface },
+  material: { flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 7, gap: 5, borderLeftWidth: 2,
+    borderRadius: 7, backgroundColor: studioColors.surface },
   materialTitle: { color: studioColors.text, fontFamily: theme.fonts.serif, fontSize: 17, lineHeight: 24, fontWeight: '700' },
   quote: { color: studioColors.text, fontSize: 15, lineHeight: 23, paddingVertical: 4 },
   saved: { padding: 11, gap: 4, borderRadius: 12, backgroundColor: studioColors.soft },

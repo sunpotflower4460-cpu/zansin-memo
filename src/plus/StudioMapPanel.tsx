@@ -27,7 +27,6 @@ const layouts = [
   { id: 'list', label: '一覧', accessibilityLabel: 'つながり一覧', icon: 'list-outline' },
 ] as const;
 const compactLayouts = [{ ...layouts[0], label: 'マップ', accessibilityLabel: layouts[0].label }, layouts[1], layouts[2]] as const;
-const layoutHints = { radial: '保存した線をたどる', constellation: '話題ごとにメモを読む', list: 'つながりを文章で読む' } as const;
 const noPlacements: readonly StudioPlacement[] = [];
 
 function DockButton({ label, text, icon, onPress, primary, focusRef }: {
@@ -326,11 +325,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
         <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[studioStyles.text, studioStyles.grow]}>{preview.label}</Text>
         <StudioAction label="元の画面に戻る" onPress={preview.onClose} />
       </View>}
-      {!preview && !editing && !immersive && <View style={styles.layoutControl}>
-        <StudioSegments label="地図の見方" items={width <= 350 || fontScale > 1.25 ? compactLayouts : layouts}
-          value={layout} onChange={(value) => onSettings({ layout: value })} />
-        {!compact && fontScale <= 1.25 && <Text style={[studioStyles.muted, styles.layoutHint]}>{layoutHints[layout]}</Text>}
-      </View>}
+      {!preview && !editing && !immersive && <StudioSegments label="地図の見方" items={width <= 350 || fontScale > 1.25 ? compactLayouts : layouts}
+        value={layout} onChange={(value) => onSettings({ layout: value })} />}
       {layout !== 'list' && <View style={[styles.diagram, layout !== 'radial' && styles.hidden]}><StudioMapCanvas
         index={index} center={center} selected={selected.id} emphasisId={preview?.emphasisId ?? routeVia} routeVia={viaId} palette={settings.palette}
         viewKey={editing ? 'arrangement' : viewKey} neighborhood={neighborhood} fitRequest={fitRequest}
@@ -357,7 +353,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       {layout === 'list' && back && !editing && <View style={studioStyles.wrap}><StudioAction label="前の中心へ戻る" icon="arrow-back-outline" onPress={back.onPress} /></View>}
       {(layout === 'list' || settings.layout === 'list') && <ScrollView style={[styles.noteList, layout !== 'list' && styles.hidden]}
         contentContainerStyle={styles.listContent} automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
-        {layout === 'list' && !preview && <StudioAction label="庭の全体図を開く" title="庭の全体図" icon="compass-outline"
+        {layout === 'list' && !preview && <StudioAction label="庭の全体図を開く" title="庭の全体図" icon="compass-outline" plain
           focusRef={atlasButton} onPress={() => open('atlas', atlasButton.current)} />}
         <StudioNoteList index={index} selected={selected.id} onPick={chooseNode} />
       </ScrollView>}
@@ -495,8 +491,6 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
 }
 
 const styles = StyleSheet.create({
-  layoutControl: { gap: 3 },
-  layoutHint: { paddingHorizontal: 4, fontSize: 12, lineHeight: 16 },
   hidden: { display: 'none' },
   diagram: { flex: 1, minHeight: 0 },
   placementError: { color: studioColors.orange },
@@ -508,21 +502,20 @@ const styles = StyleSheet.create({
   nearbySummary: { flexDirection: 'row', alignItems: 'center', backgroundColor: studioColors.soft },
   noteList: { flex: 1, minHeight: 0 },
   listContent: { paddingBottom: 4 },
-  dock: { borderWidth: 1, borderColor: '#d0dacb', borderRadius: 17, paddingHorizontal: 8, paddingVertical: 6, gap: 4,
-    backgroundColor: studioColors.surface },
+  dock: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule, paddingHorizontal: 2, paddingTop: 3, gap: 3 },
   selectionStatus: { color: studioColors.green, fontSize: 11, lineHeight: 15, fontWeight: '700' },
   selectionTitle: { color: studioColors.text, fontSize: 17, lineHeight: 23, fontWeight: '700' },
   previewLine: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 3 },
   dockActions: { flexDirection: 'row', alignItems: 'stretch', gap: 4 },
-  dockButton: { flex: 1, minWidth: 44, minHeight: 44, borderWidth: 1, borderColor: studioColors.rule, borderRadius: 10,
-    backgroundColor: studioColors.surface, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', paddingHorizontal: 3, gap: 4 },
-  dockPrimary: { flex: 1.28, backgroundColor: studioColors.green, borderColor: studioColors.green },
+  dockButton: { flex: 1, minWidth: 44, minHeight: 44, borderRadius: 9,
+    alignItems: 'center', flexDirection: 'row', justifyContent: 'center', paddingHorizontal: 3, gap: 4 },
+  dockPrimary: { flex: 1.28, backgroundColor: studioColors.green },
   dockText: { flexShrink: 1, fontSize: 12, lineHeight: 17, fontWeight: '700', color: studioColors.green, textAlign: 'center' },
   previewBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingLeft: 10,
     backgroundColor: studioColors.soft, borderRadius: 12 },
   activeRow: { backgroundColor: studioColors.soft, borderColor: '#b8c8b4' },
   pathButton: { flexDirection: 'row', minHeight: 44, minWidth: 54, justifyContent: 'center', alignItems: 'center', gap: 4,
-    paddingHorizontal: 5, borderWidth: 1, borderColor: '#c7d6c9', borderRadius: 11, backgroundColor: studioColors.soft },
+    paddingHorizontal: 5, borderRadius: 9, backgroundColor: studioColors.soft },
   path: { paddingVertical: 2 },
   pathStep: { flexDirection: 'row', alignItems: 'center', minHeight: 60, gap: 10, padding: 8, borderWidth: 1, borderColor: studioColors.rule,
     borderRadius: 12, backgroundColor: studioColors.surface },

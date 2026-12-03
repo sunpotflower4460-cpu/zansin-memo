@@ -29,8 +29,9 @@ export function paperMap(content: WorkContent, width: number, height: number, un
 const PAPER_FIT_SLACK = 2;
 export const paperOverflows = (used: number, height: number) => used > height + PAPER_FIT_SLACK;
 
-export function PlusWorkPaper({ content, width, height, used, paperRef, onMeasure }: {
+export function PlusWorkPaper({ content, width, height, used, paperRef, onMeasure, titleHeading }: {
   content: WorkContent; width: number; height: number; used: number; paperRef?: RefObject<View | null>; onMeasure: (used: number) => void;
+  titleHeading?: boolean;
 }) {
   const margin = Math.round(width * 0.09);
   const chartHeight = Math.round(height * 0.30);
@@ -67,7 +68,8 @@ export function PlusWorkPaper({ content, width, height, used, paperRef, onMeasur
   return <View ref={paperRef} testID="work-paper" collapsable={false}
     style={[styles.paper, { width, height: displayedHeight, padding: margin, backgroundColor: color }]}>
     <View style={[styles.sheet, { gap: 12 * unit }]} onLayout={(event) => onMeasure(event.nativeEvent.layout.height + margin * 2)}>
-      {content.work.title && <Text allowFontScaling={false} style={[styles.title, { fontSize: font * 1.45, textAlign }]}>{content.work.title}</Text>}
+      {content.work.title && <Text accessibilityRole={titleHeading ? 'header' : undefined} allowFontScaling={false}
+        style={[styles.title, { fontSize: font * 1.45, textAlign }]}>{content.work.title}</Text>}
       {content.layout.mapPosition === 'above' && chart}
       {content.body.map((entry, i) => {
         const text = <Text key={i} allowFontScaling={false} style={[styles.body, { fontSize: font, lineHeight: font * 1.65, textAlign }]}>{entry.text}</Text>;

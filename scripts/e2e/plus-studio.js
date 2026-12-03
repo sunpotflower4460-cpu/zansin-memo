@@ -182,7 +182,7 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     await button('星座').click();
     await page.waitForFunction((key) => JSON.parse(localStorage.getItem(key)).studioPreferences.layout === 'constellation', storeKey);
     await tab('つなぐ').click();
-    await button('起点を選ぶ').getByText('変更', { exact: true }).waitFor();
+    await button('起点を選ぶ').getByText('起点のメモ', { exact: true }).waitFor();
     await button('候補の設定').click();
     await heading('候補の設定').waitFor();
     await button('候補の設定を閉じる').click();

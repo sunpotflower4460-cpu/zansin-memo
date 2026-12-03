@@ -395,17 +395,17 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
       </Pressable> : wide ? <Text accessibilityLiveRegion="polite" style={[styles.wideLabel, { color: colors.ink, backgroundColor: colors.bundle }]}>広い範囲</Text>
         : onDepth && <Pressable accessibilityRole="button" {...buttonSelectionProps(expanded)}
         accessibilityLabel={expanded ? '直接のつながりに戻す' : '2つ先まで見る'} onPress={onDepth}
-        style={({ pressed }) => [styles.mapButton, { backgroundColor: expanded ? colors.center : colors.node, borderColor: expanded ? colors.center : colors.border },
+        style={({ pressed }) => [styles.mapButton, { backgroundColor: expanded ? colors.bundle : colors.node, borderColor: expanded ? colors.highlight : colors.border },
           pressed && styles.pressed]}>
-        <Ionicons name="git-branch-outline" size={15} color={expanded ? colors.onCenter : colors.ink} />
-        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: expanded ? colors.onCenter : colors.ink }]}>{expanded ? '2つ先' : '枝の先'}</Text>
+        <Ionicons aria-hidden name={expanded ? 'checkmark' : 'git-branch-outline'} size={15} color={colors.ink} />
+        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: colors.ink }]}>{expanded ? '2つ先' : '枝の先'}</Text>
       </Pressable>}
     </View>
     {!arrange && <View pointerEvents="box-none" style={styles.bottom}>
       {onAtlas && <Pressable ref={atlasButton} accessibilityRole="button" accessibilityLabel="庭の全体図を開く" onPress={onAtlas}
-        style={({ pressed }) => [styles.mapButton, styles.atlasButton, { backgroundColor: colors.center, borderColor: colors.center }, pressed && styles.pressed]}>
-        <Ionicons name="git-branch-outline" color={colors.onCenter} size={16} />
-        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: colors.onCenter }]}>全体図</Text>
+        style={({ pressed }) => [styles.mapButton, styles.atlasButton, { backgroundColor: colors.node, borderColor: colors.border }, pressed && styles.pressed]}>
+        <Ionicons aria-hidden name="git-branch-outline" color={colors.ink} size={16} />
+        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: colors.ink }]}>全体図</Text>
       </Pressable>}
       {hasCandidates && <View pointerEvents="none" style={styles.key}><View style={[styles.keyLine, { borderTopColor: colors.candidate }]} />
         <Text style={[styles.keyText, { color: colors.ink }]}>未保存の候補</Text>
@@ -422,11 +422,10 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
 }
 
 const styles = StyleSheet.create({
-  canvas: { flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative', borderRadius: 21, borderWidth: 1, userSelect: 'none' },
+  canvas: { flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative', borderRadius: 16, borderWidth: 1, userSelect: 'none' },
   gestureSurface: { ...StyleSheet.absoluteFillObject, ...Platform.select({ web: { touchAction: 'none' } }) },
-  node: { position: 'absolute', paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', borderRadius: 12,
-    boxShadow: '0px 1px 3px rgba(23, 37, 25, 0.10)' },
-  centerNode: { borderRadius: 14, boxShadow: '0px 2px 4px rgba(23, 37, 25, 0.14)' },
+  node: { position: 'absolute', paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
+  centerNode: { borderRadius: 12 },
   handle: { position: 'absolute', top: 4, right: 5, opacity: 0.63 },
   moving: { boxShadow: '0px 7px 14px rgba(21, 42, 31, 0.28)' },
   centerMarker: { flexDirection: 'row', alignItems: 'center', gap: 3, marginBottom: 3 },
@@ -439,7 +438,7 @@ const styles = StyleSheet.create({
   bundleText: { fontSize: 11, lineHeight: 13, fontWeight: '700', textAlign: 'center' },
   top: { position: 'absolute', top: 6, left: 7, right: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 },
   topLeading: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
-  mapButton: { minHeight: 44, borderRadius: 11, borderWidth: 1, paddingHorizontal: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
+  mapButton: { minHeight: 44, borderRadius: 9, borderWidth: 1, paddingHorizontal: 7, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 },
   buttonText: { fontSize: 12, fontWeight: '700', lineHeight: 16 },
   more: { gap: 5 },
   moreCount: { fontSize: 11, fontWeight: '600', lineHeight: 14, opacity: 0.83 },
@@ -453,5 +452,5 @@ const styles = StyleSheet.create({
   key: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 4, paddingBottom: 8 },
   keyLine: { width: 15, borderTopWidth: 2, borderStyle: 'dashed' },
   keyText: { fontSize: 11, lineHeight: 15, fontWeight: '600', flexShrink: 1 },
-  controls: { flexDirection: 'row', marginLeft: 'auto', borderWidth: 1, borderRadius: 13 },
+  controls: { flexDirection: 'row', marginLeft: 'auto', borderWidth: 1, borderRadius: 9 },
 });

@@ -1,6 +1,5 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SectionCard } from '../components/SectionCard';
 import type { GardenV3Writer, PlusCommand } from '../data/gardenV3Writer';
 import { activeDraft, adoptAtelierRevision, appendAtelierIdea, atelierExampleCurrent, changedRange, chooseAtelierBranch, forkAtelier, insertAtelierExample, materialState, movePins,
@@ -17,7 +16,6 @@ import { Actions, Heading, PlusButton, PlusInput, plusStyles } from './PlusUI';
 import { IconButton, StudioAction, StudioRow, StudioSegments, StudioTitle, studioColors, studioStyles } from './StudioUI';
 import type { CraftStart } from './StudioCraftBench';
 import { StudioCraftSources } from './StudioCraftSources';
-import { craftMaterialMarks, StudioCraftMark } from './StudioCraftVisuals';
 import { StudioIdeaDeck, type DrawnCard } from './StudioIdeaDeck';
 import { useBufferedText } from './useBufferedText';
 
@@ -54,24 +52,12 @@ export function AtelierLibrary({ store, notice, hasAccess, backLabel, onBack, on
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="アトリエ" back={{ label: backLabel, onPress: onBack }} />
     {hasAccess && <>
-      <Pressable accessibilityRole="button" accessibilityLabel="アイデアの作業台を開く" onPress={onCraft}
-        style={({ pressed }) => [studioStyles.card, editorStyles.welcome, pressed && studioStyles.quiet]}>
-        <View aria-hidden style={editorStyles.sequence}>
-          <StudioCraftMark {...craftMaterialMarks[0]} size={46} />
-          <Ionicons name="add" size={16} color={studioColors.green} />
-          <StudioCraftMark {...craftMaterialMarks[1]} size={46} />
-          <Ionicons name="arrow-forward" size={18} color={studioColors.green} />
-          <StudioCraftMark icon="bulb-outline" ink="#fffdf6" fill={studioColors.green} size={46} />
-        </View>
-        <View style={editorStyles.startLabel}>
-          <Text style={studioStyles.subtitle}>メモを組み合わせる</Text>
-          <Ionicons aria-hidden name="chevron-forward" size={19} color={studioColors.green} />
-        </View>
-      </Pressable>
-      <StudioAction label="新しいアトリエ" title="白紙から書く" icon="create-outline" onPress={() => empty[0] ? onResume(empty[0].project.id) : onNew()} />
+      <StudioAction label="アイデアの作業台を開く" title="メモを組み合わせる" icon="construct-outline" primary onPress={onCraft} />
+      <StudioAction label="新しいアトリエ" title="白紙から書く" icon="create-outline" plain
+        onPress={() => empty[0] ? onResume(empty[0].project.id) : onNew()} />
     </>}
     {projects.length > empty.length && <Heading>制作中の下書き</Heading>}
-    {empty.length > 0 && <StudioAction label={`空の下書き ${empty.length}件`} expanded={showEmpty} icon={showEmpty ? 'chevron-up' : 'chevron-down'}
+    {empty.length > 0 && <StudioAction label={`空の下書き ${empty.length}件`} expanded={showEmpty} icon={showEmpty ? 'chevron-up' : 'chevron-down'} plain
       onPress={() => setShowEmpty(!showEmpty)} />}
     {projects.filter(({ project }) => showEmpty || !emptyIds.has(project.id)).map(({ project, draft, i }) => {
       const text = draft?.text.trim() ?? '';
@@ -103,6 +89,7 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
   const [locked, setLocked] = React.useState(false);
   const [panel, setPanel] = React.useState<typeof panels[number]['id']>('draft');
   const [tools, setTools] = React.useState(false);
+  const [versionTools, setVersionTools] = React.useState(false);
   const [openMaterial, setOpenMaterial] = React.useState<string>();
   const [deck, setDeck] = React.useState<DraftDeck>();
   const [deckOpen, setDeckOpen] = React.useState(false);
@@ -203,6 +190,8 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
   }
 
   const difference = selected && changedRange(selected.text, buffer.text);
+  const showBench = comparison && onCraft && advanced;
+  const showDraftDeck = advanced && canUseAI();
 
   return <ScrollView style={studioStyles.root} contentContainerStyle={comparison ? studioStyles.content : plusStyles.page}
     automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
@@ -257,8 +246,6 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
     </SectionCard>}
     {(!comparison || panel === 'draft') && <View style={comparison ? editorStyles.drafting : studioStyles.card}>
       {!comparison && <Heading>作業中の文</Heading>}
-      {comparison && onCraft && advanced && <StudioRow title="作業台から案を加える" detail="選んだメモの一節を組み合わせる"
-        icon="construct-outline" onPress={openBench} disabled={locked} />}
       {(!comparison || tools || project.branches.length > 1) && <Actions>{project.branches.map((branch) => <PlusButton key={branch.id} label={branch.name ?? '案'} disabled={locked} selected={branch.id === draft.branchId}
         onPress={() => commit(() => chooseAtelierBranch(project.id, branch.id, createId()))} />)}
         {advanced && <PlusButton label="別の案を書く" disabled={locked} onPress={() => commitAdvanced(() => forkAtelier(project.id, createId(), now()))} />}</Actions>}
@@ -268,17 +255,21 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
           if (!movePins(draft.text, text, draft.pinnedExcerpts)) { setNotice('固定した一節を外してから編集できます'); return; }
           buffer.edit(text);
         }} />
-      {advanced && canUseAI() && <StudioAction label="下書きからAIで別案を引く" title="AIで別案を引く" icon="sparkles-outline"
-        disabled={locked || !buffer.text.trim()} onPress={openDraftDeck} />}
       <Actions>
         {advanced && <StudioAction label="この版を残す" icon="bookmark-outline" primary disabled={locked || !buffer.text.trim()} onPress={() => commitAdvanced((target) => saveAtelierRevision(target, createId(), now()), () => {
           setChosen(undefined); setNotice('版を保存しました');
           if (comparison) { Keyboard.dismiss(); setPanel('versions'); }
         })} />}
-        <StudioAction label="下書きを保存" icon="checkmark" disabled={locked} onPress={() => void perform(async () => setNotice('下書きを保存しました'))} />
+        <StudioAction label="下書きを保存" icon="checkmark" plain={comparison && advanced} disabled={locked}
+          onPress={() => void perform(async () => setNotice('下書きを保存しました'))} />
         {comparison && advanced && <IconButton label={tools ? '編集ツールを閉じる' : '編集ツールを開く'} icon="ellipsis-horizontal" onPress={() => setTools(!tools)} />}
         {advanced && (!comparison || tools) && <PlusButton label="選択中の一節を固定" disabled={locked || !buffer.text.trim()} onPress={pinSelection} />}
       </Actions>
+      {(showBench || showDraftDeck) && <View style={studioStyles.wrap}>
+        {showBench && <StudioAction label="作業台から案を加える" icon="construct-outline" plain onPress={openBench} disabled={locked} />}
+        {showDraftDeck && <StudioAction label="下書きからAIで別案を引く" title="AIで別案を引く" icon="sparkles-outline" plain={comparison}
+          disabled={locked || !buffer.text.trim()} onPress={openDraftDeck} />}
+      </View>}
       {draft.pinnedExcerpts.map((item) => <View key={item.id} style={plusStyles.rule}><Text selectable style={plusStyles.original}>固定した一節「{item.text}」</Text>
         <PlusButton label="固定を外して編集" onPress={() => commit((target) => trackPin({ target, id: item.id, at: now() }))} /></View>)}
       {advanced && fixtureMaterial && (!comparison || tools) && <>
@@ -310,38 +301,39 @@ function AtelierEditor({ writer, project, draft, store, onBack, onCreateWork, on
       {selected && <>
         <Text selectable style={plusStyles.original}>{selected.text}</Text>
         <StudioCraftSources key={selected.id} store={store} ids={selected.insertedSuggestionIds} />
-        <Actions>
-          {advanced && <PlusButton label="作業中の文と比べる" selected={compare} onPress={() => setCompare(!compare)} />}
-          {advanced && <PlusButton label="この版から考え直す" disabled={locked} onPress={() => commitAdvanced(() => forkAtelier(project.id, createId(), now(), selected.id))} />}
-          {onCreateWork && <StudioAction label="この版を作品にする" primary icon="albums-outline" onPress={() => void perform(async () => onCreateWork(selected))} />}
-        </Actions>
-        {compare && advanced && difference && <View style={plusStyles.row}>
-          <Text style={plusStyles.meta}>共通の冒頭</Text><Text selectable style={plusStyles.text}>{selected.text.slice(0, difference.start) || '（なし）'}</Text>
-          <Text style={plusStyles.meta}>保存した版で異なる部分</Text><Text selectable style={plusStyles.text}>{selected.text.slice(difference.start, difference.end) || '（なし）'}</Text>
-          <Text style={plusStyles.meta}>作業中の文で異なる部分</Text><Text selectable style={plusStyles.text}>{buffer.text.slice(difference.start, difference.afterEnd) || '（なし）'}</Text>
-          <Text style={plusStyles.meta}>共通の末尾</Text><Text selectable style={plusStyles.text}>{selected.text.slice(difference.end) || '（なし）'}</Text>
-        </View>}
-        <Heading>芽として残す場所</Heading>
-        <Text style={plusStyles.meta}>{center ? toSeedSnippet(center, 48) : '中心のメモを選んでください'}</Text>
-        <Actions><PlusButton label="中心のメモを選ぶ" onPress={() => { setChooseCenter(!chooseCenter); setAdoption(undefined); }} />
-          <PlusButton label={center?.synthesis ? '今の芽を見直す' : '芽にする内容を確認'} disabled={!center} onPress={beginAdoption} /></Actions>
-        {chooseCenter && <><PlusInput accessibilityLabel="中心のメモを探す" value={search} onChangeText={(value) => { setSearch(value); setCap(20); }} />
-          {visible.slice(0, cap).map((seed) => <PlusButton key={seed.id} label={toSeedSnippet(seed, 42)} onPress={() => { setCenterId(seed.id); setChooseCenter(false); }} />)}
-          {visible.length > cap && <PlusButton label="さらに表示" onPress={() => setCap((value) => value + 20)} />}</>}
-        {adoption && <View style={plusStyles.row}><Heading>採用前の確認</Heading><Text style={plusStyles.original}>{adoption.centerText}</Text>
-          {adoption.oldSynthesis && <Text style={plusStyles.text}>今の芽「{adoption.oldSynthesis.statement}」を見直します。</Text>}
-          <Actions><PlusButton label="この版を芽として保存" disabled={locked} primary onPress={() => commit(() => adoptAtelierRevision(adoption), () => { setAdoption(undefined); setNotice('芽として保存しました'); })} />
-            <PlusButton label="採用をやめる" onPress={() => setAdoption(undefined)} /></Actions>
-        </View>}
+        {onCreateWork && <StudioAction label="この版を作品にする" primary icon="albums-outline" onPress={() => void perform(async () => onCreateWork(selected))} />}
+        {comparison && <StudioAction label={versionTools ? '版の操作を閉じる' : '版の操作を開く'} title={versionTools ? '操作を閉じる' : '版の操作'}
+          plain icon="ellipsis-horizontal" expanded={versionTools} onPress={() => setVersionTools(!versionTools)} />}
+        {(!comparison || versionTools) && <>
+          <Actions>
+            {advanced && <PlusButton label="作業中の文と比べる" selected={compare} onPress={() => setCompare(!compare)} />}
+            {advanced && <PlusButton label="この版から考え直す" disabled={locked} onPress={() => commitAdvanced(() => forkAtelier(project.id, createId(), now(), selected.id))} />}
+          </Actions>
+          {compare && advanced && difference && <View style={plusStyles.row}>
+            <Text style={plusStyles.meta}>共通の冒頭</Text><Text selectable style={plusStyles.text}>{selected.text.slice(0, difference.start) || '（なし）'}</Text>
+            <Text style={plusStyles.meta}>保存した版で異なる部分</Text><Text selectable style={plusStyles.text}>{selected.text.slice(difference.start, difference.end) || '（なし）'}</Text>
+            <Text style={plusStyles.meta}>作業中の文で異なる部分</Text><Text selectable style={plusStyles.text}>{buffer.text.slice(difference.start, difference.afterEnd) || '（なし）'}</Text>
+            <Text style={plusStyles.meta}>共通の末尾</Text><Text selectable style={plusStyles.text}>{selected.text.slice(difference.end) || '（なし）'}</Text>
+          </View>}
+          <Heading>芽として残す場所</Heading>
+          <Text style={plusStyles.meta}>{center ? toSeedSnippet(center, 48) : '中心のメモを選んでください'}</Text>
+          <Actions><PlusButton label="中心のメモを選ぶ" onPress={() => { setChooseCenter(!chooseCenter); setAdoption(undefined); }} />
+            <PlusButton label={center?.synthesis ? '今の芽を見直す' : '芽にする内容を確認'} disabled={!center} onPress={beginAdoption} /></Actions>
+          {chooseCenter && <><PlusInput accessibilityLabel="中心のメモを探す" value={search} onChangeText={(value) => { setSearch(value); setCap(20); }} />
+            {visible.slice(0, cap).map((seed) => <PlusButton key={seed.id} label={toSeedSnippet(seed, 42)} onPress={() => { setCenterId(seed.id); setChooseCenter(false); }} />)}
+            {visible.length > cap && <PlusButton label="さらに表示" onPress={() => setCap((value) => value + 20)} />}</>}
+          {adoption && <View style={plusStyles.row}><Heading>採用前の確認</Heading><Text style={plusStyles.original}>{adoption.centerText}</Text>
+            {adoption.oldSynthesis && <Text style={plusStyles.text}>今の芽「{adoption.oldSynthesis.statement}」を見直します。</Text>}
+            <Actions><PlusButton label="この版を芽として保存" disabled={locked} primary onPress={() => commit(() => adoptAtelierRevision(adoption), () => { setAdoption(undefined); setNotice('芽として保存しました'); })} />
+              <PlusButton label="採用をやめる" onPress={() => setAdoption(undefined)} /></Actions>
+          </View>}
+        </>}
       </>}
     </SectionCard>}
   </ScrollView>;
 }
 
 const editorStyles = StyleSheet.create({
-  welcome: { backgroundColor: '#edf1e5', borderColor: '#c8d8c7', padding: 16, gap: 12 },
-  sequence: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  startLabel: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 5 },
   drafting: { gap: 10 },
   paper: { minHeight: 230, fontSize: 17, lineHeight: 27, borderColor: '#dcd6c5', backgroundColor: studioColors.surface },
   material: { gap: 7, paddingBottom: 4 },

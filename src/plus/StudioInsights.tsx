@@ -30,7 +30,7 @@ function InsightNote({ seed, excerpt, role, mark, origin, onRead }: {
       style={({ pressed }) => [styles.original, pressed && studioStyles.quiet]}>
       <View style={studioStyles.grow}>
         <View style={styles.roleRow}>
-          <StudioCraftMark {...mark} size={22} />
+          <Ionicons aria-hidden name={mark.icon} size={14} color={mark.ink} />
           <Text style={[styles.quoteLabel, { color: mark.ink }]}>{role}</Text>
         </View>
         <Text accessibilityRole="header" style={styles.noteTitle}>{title}</Text>
@@ -59,10 +59,9 @@ export function InsightCard({ suggestion, pending, onRead, onSettle, onMap, onCr
   const bridge = suggestion.bridge;
   return <View style={[studioStyles.card, styles.insight]} testID="studio-insight-card">
     <View style={styles.clue}>
-      <StudioCraftMark icon={relationIcons[suggestion.kind]} size={36} />
       <View style={studioStyles.grow}>
         <Text style={styles.kindText}>{suggestion.kind}</Text>
-        <Text style={styles.clueTitle}>{suggestion.clue}</Text>
+        <Text accessibilityRole="header" style={styles.clueTitle}>{suggestion.clue}</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel={showReason ? '提案の理由を閉じる' : '提案の理由'}
         accessibilityState={{ expanded: showReason }} style={({ pressed }) => [styles.info, pressed && studioStyles.quiet]}
@@ -88,7 +87,7 @@ export function InsightCard({ suggestion, pending, onRead, onSettle, onMap, onCr
       <View style={!stacked && studioStyles.grow}><StudioAction label="つながりを保存" title={note === undefined ? 'つなぐ' : '保存する'}
         primary icon="link-outline" disabled={pending} onPress={() => { Keyboard.dismiss(); void onSettle(suggestion, 'connect', note); }} /></View>
       {onCraft && suggestion.evidence.every(({ quote }) => quote) && <View style={!stacked && studioStyles.grow}>
-        <StudioAction label="この2枚でアイデアをつくる" title="作業台へ" icon="construct-outline" disabled={pending} onPress={() => onCraft(suggestion)} />
+        <StudioAction label="この2枚でアイデアをつくる" title="作業台へ" icon="construct-outline" plain disabled={pending} onPress={() => onCraft(suggestion)} />
       </View>}
     </View>
     <View style={styles.cardLinks}>
@@ -138,21 +137,19 @@ export function StudioInsights({ focus, state, notice, pending, skipped, onPick,
     <StudioTitle title="つながりの候補" compact={compact}>
       <IconButton label={options ? '候補の設定を閉じる' : '候補の設定'} icon="options-outline" onPress={() => setOptions(!options)} />
     </StudioTitle>
+    <Pressable ref={pickOrigin} accessibilityRole="button" accessibilityLabel="起点を選ぶ" accessibilityHint={`起点は「${sourceText}」です。`}
+      onPress={() => onPick(() => focusControl(pickOrigin.current))}
+      style={({ pressed }) => [studioStyles.destination, styles.source, pressed && studioStyles.quiet]}>
+      <Text style={studioStyles.muted}>起点のメモ</Text>
+      <Text style={[styles.sourceTitle, studioStyles.grow]} numberOfLines={2}>{sourceText}</Text>
+      <Ionicons aria-hidden name="chevron-forward" size={15} color={studioColors.green} />
+    </Pressable>
     <StudioSegments label="候補の探し方" items={[{ id: 'words', label: '言葉で探す', icon: 'search-outline' }, { id: 'model', label: '端末内AIも使う', icon: 'sparkles-outline' }]}
       value={state.useModel ? 'model' : 'words'} onChange={(value) => state.setUseModel(value === 'model')} />
     {state.useModel && state.mode === 'unavailable' && <Text style={studioStyles.muted}>この端末では、共通の言葉や話題から候補を表示します。</Text>}
     {state.useModel && state.mode === 'assets' && <StudioAction label={state.preparing ? '言語モデルを準備中' : '言語モデルを準備'}
       disabled={state.preparing} icon="download-outline" onPress={() => void state.prepare()} />}
     {state.prepareError && state.useModel && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>モデルを準備できませんでした。言葉による候補は引き続き使えます。</Text>}
-    <Pressable ref={pickOrigin} accessibilityRole="button" accessibilityLabel="起点を選ぶ" accessibilityHint={`起点は「${sourceText}」です。`}
-      onPress={() => onPick(() => focusControl(pickOrigin.current))}
-      style={({ pressed }) => [studioStyles.destination, styles.source, compact && styles.compactSource, pressed && studioStyles.quiet]}>
-      <View style={studioStyles.emblem} aria-hidden><Ionicons name="document-text-outline" size={21} color={studioColors.green} /></View>
-      <View style={studioStyles.grow}><Text style={studioStyles.muted}>起点のメモ</Text>
-        <Text style={styles.sourceTitle} numberOfLines={2}>{sourceText}</Text></View>
-      <Text style={styles.changeSource}>変更</Text>
-      <Ionicons name="chevron-forward" size={15} color={studioColors.green} />
-    </Pressable>
     {options && <View style={studioStyles.card}>
       <Text accessibilityRole="header" style={studioStyles.subtitle}>候補の設定</Text>
       <Text style={studioStyles.muted}>{state.mode === 'semantic' ? '端末内の言語モデルで照合します。' : '端末内の文章を照合します。'}</Text>
@@ -175,7 +172,7 @@ export function StudioInsights({ focus, state, notice, pending, skipped, onPick,
         <IconButton label="前の候補" icon="chevron-back" disabled={position <= 0}
           onPress={() => setPicked({ from: focus.id, to: state.suggestions[position - 1].to.id })} />
         {state.suggestions.length > 1 ? <StudioAction focusRef={listControl} label={browse ? '候補の一覧を閉じる' : '候補を一覧で見る'}
-          title={`候補一覧 ${position + 1} / ${state.suggestions.length}`} icon={browse ? 'chevron-up' : 'list-outline'} expanded={browse}
+          title={`候補一覧 ${position + 1} / ${state.suggestions.length}`} icon={browse ? 'chevron-up' : 'list-outline'} expanded={browse} plain
           onPress={() => setBrowse(!browse)} /> : <Text accessibilityLiveRegion="polite" style={styles.navigatorText}>候補 1件</Text>}
         <IconButton label="次の候補" icon="chevron-forward" disabled={position >= state.suggestions.length - 1}
           onPress={() => setPicked({ from: focus.id, to: state.suggestions[position + 1].to.id })} />
@@ -202,14 +199,12 @@ export function StudioInsights({ focus, state, notice, pending, skipped, onPick,
 
 const styles = StyleSheet.create({
   compactContent: { gap: 8 },
-  compactSource: { minHeight: 52, paddingVertical: 5 },
-  source: { backgroundColor: '#eff2e8', borderColor: '#d7e1d3' },
+  source: { minHeight: 46, borderBottomWidth: 0, gap: 8, paddingHorizontal: 3, paddingVertical: 3 },
   sourceTitle: { color: studioColors.text, fontSize: 17, fontWeight: '700', lineHeight: 23 },
-  changeSource: { color: studioColors.green, fontSize: 12, fontWeight: '700' },
   status: { flexDirection: 'row', gap: 7, alignItems: 'center' },
-  insight: { gap: 10, padding: 10, borderColor: '#d4d9c8' },
-  clue: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 3 },
-  clueTitle: { color: studioColors.text, fontSize: 18, lineHeight: 24, fontFamily: theme.fonts.serif, fontWeight: '700' },
+  insight: { gap: 10, padding: 12 },
+  clue: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  clueTitle: { color: studioColors.text, fontSize: 20, lineHeight: 27, fontFamily: theme.fonts.serif, fontWeight: '700' },
   kindText: { color: studioColors.green, fontSize: 12, lineHeight: 17, fontWeight: '700' },
   info: { minWidth: 44, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   explanation: { padding: 9, borderRadius: 10, gap: 6, backgroundColor: studioColors.soft },
@@ -217,7 +212,7 @@ const styles = StyleSheet.create({
   stack: { gap: 4 },
   pair: { flexDirection: 'row', gap: 3 },
   connector: { alignSelf: 'center', justifyContent: 'center' },
-  paper: { flex: 1, minWidth: 0, borderRadius: 12, borderWidth: 1, padding: 7, gap: 3 },
+  paper: { flex: 1, minWidth: 0, borderRadius: 5, borderLeftWidth: 2, padding: 8, gap: 3 },
   roleRow: { flexDirection: 'row', gap: 4, alignItems: 'center' },
   original: { flexDirection: 'row', alignItems: 'center', gap: 3, minHeight: 44 },
   noteTitle: { color: studioColors.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
@@ -226,10 +221,10 @@ const styles = StyleSheet.create({
   quoteText: { color: studioColors.text, fontSize: 14, lineHeight: 21, paddingBottom: 4 },
   highlight: { color: studioColors.text, fontWeight: '700' },
   reasonInput: { minHeight: 70 },
-  review: { gap: 6 },
+  review: { gap: 3 },
   navigator: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   navigatorText: { color: studioColors.green, fontSize: 13, fontWeight: '700' },
-  list: { borderWidth: 1, borderColor: studioColors.rule, borderRadius: 13, backgroundColor: studioColors.surface },
+  list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule },
   related: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 48, borderBottomColor: studioColors.rule,
     borderBottomWidth: StyleSheet.hairlineWidth, padding: 7 },
 });
