@@ -90,12 +90,12 @@ function foldedBranch(graph: StudioGraph, groups: readonly RadialGroup[], select
   return options.sort((a, b) => b.count - a.count)[0];
 }
 
-export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia, palette, suggestions, expanded, neighborhood, groups, viewKey,
+export function StudioMapCanvas({ index, center, selected, emphasisId, route, palette, suggestions, expanded, neighborhood, groups, viewKey,
   back, branch, onDepth, onMore, moreButton, foldedButton, onAtlas, atlasButton, onSelect, fitRequest, placement, arrange, fullScreen }: {
-  index: MapIndex; center: Seed; selected: string; emphasisId?: string; routeVia?: string; palette: StudioPreferences['palette'];
+  index: MapIndex; center: Seed; selected: string; emphasisId?: string; route?: readonly string[]; palette: StudioPreferences['palette'];
   suggestions: readonly Suggestion[]; expanded: boolean; neighborhood: RadialNeighborhood; groups?: readonly RadialGroup[]; viewKey: string;
   back?: { title: string; onPress: () => void }; onDepth?: () => void; onMore: (visibleIds: string[], groupId?: string) => void;
-  branch?: { id: string; title: string; onClose: () => void; button: React.Ref<View> };
+  branch?: { path: readonly string[]; title: string; onClose: () => void; button: React.Ref<View> };
   moreButton: React.Ref<View>; foldedButton: React.Ref<View>;
   onAtlas?: () => void; atlasButton: React.Ref<View>; onSelect: (id: string) => void; fitRequest: number;
   placement?: readonly StudioPlacement[]; arrange?: Arrange; fullScreen?: { active: boolean; label: string; onPress: () => void };
@@ -114,7 +114,9 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
   const position = React.useRef({ x: 0, y: 0 });
   const surface = React.useRef<View>(null);
   const colors = mapPalettes[palette];
-  const branchId = branch?.id;
+  const branchPath = branch?.path;
+  const branchId = branchPath?.at(-1);
+  const nested = !!branchPath && branchPath.length > 2;
   const cameraKey = JSON.stringify([viewKey, center.id, branchId]);
   const wide = viewScale < 1 && !arrange;
   // Reflow the overview so smaller cards keep their touch targets.
@@ -123,8 +125,8 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
   const automatic = React.useMemo(() => {
     const size = { width, height };
     if (!width || !height) return undefined;
-    return radialGraph(index, center, size, suggestions, showBeyond, emphasisId, selected, neighborhood, { overviewScale, branchId });
-  }, [branchId, center, emphasisId, height, index, neighborhood, overviewScale, selected, showBeyond, suggestions, width]);
+    return radialGraph(index, center, size, suggestions, showBeyond, emphasisId, selected, neighborhood, { overviewScale, branchPath });
+  }, [branchPath, center, emphasisId, height, index, neighborhood, overviewScale, selected, showBeyond, suggestions, width]);
   const placed = React.useMemo(() => automatic && placement ? placeStudioNodes(automatic, { width, height }, placement) : automatic,
     [automatic, height, placement, width]);
   const graph = React.useMemo(() => drag && placed
@@ -266,21 +268,23 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
   }
 
   const selectedNode = graph?.nodes.find(({ seed }) => seed.id === selected);
-  const via = routeVia ?? selectedNode?.via;
+  const via = selectedNode?.via;
+  const routeNodes = React.useMemo(() => new Set(route), [route]);
+  const branchLevels = React.useMemo(() => new Map(branchPath?.map((id, i) => [id, i])), [branchPath]);
   const lines = React.useMemo(() => {
-    const path = selected !== center.id ? new Set([
+    const path = route ? new Set(route.slice(1).map((id, i) => connectionId(route[i], id))) : selected !== center.id ? new Set([
       connectionId(via ?? center.id, selected), ...(via ? [connectionId(center.id, via)] : []),
     ]) : undefined;
     const links = graph?.lines.filter(({ a, b }) => a.seed.id !== omittedId && b.seed.id !== omittedId) ?? [];
     const hasPath = links.some((line) => path?.has(line.id));
-    const belongsToBranch = (node: StudioNode) => node.isCenter || node.seed.id === branchId || node.via === branchId;
+    const belongsToBranch = (node: StudioNode) => branchLevels.has(node.seed.id) || node.via === branchId;
     return links.map((line) => {
       const touchesSelection = selected !== center.id && (line.a.seed.id === selected || line.b.seed.id === selected);
       return { line, touchesSelection, active: hasPath ? Boolean(path?.has(line.id)) : touchesSelection,
         focusedBranch: Boolean(branchId && belongsToBranch(line.a) && belongsToBranch(line.b)),
         branch: line.a.isCenter || line.b.isCenter || line.a.via === line.b.seed.id || line.b.via === line.a.seed.id };
     }).sort((a, b) => Number(a.active) - Number(b.active));
-  }, [branchId, center.id, graph, omittedId, selected, via]);
+  }, [branchId, branchLevels, center.id, graph, omittedId, route, selected, via]);
   const focusRoute = lines.some(({ active }) => active);
   const hidden = React.useMemo(() => {
     if (!groupsInView) return graph?.hidden ?? 0;
@@ -323,16 +327,17 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
             if (seed.id === omittedId) return null;
             const active = seed.id === selected;
             const anchor = seed.id === branchId;
-            const intermediate = seed.id === via || anchor;
+            const intermediate = routeNodes.has(seed.id) || seed.id === via || anchor;
+            const depth = branchLevels.get(seed.id) ?? (parent ? (branchLevels.get(parent) ?? 1) + 1 : undefined);
             const filled = isCenter;
             const ink = filled ? colors.onCenter : colors.ink;
             const title = toSeedSnippet(seed, 55);
-            const fontSize = wide ? filled ? 15 : 12 : filled ? 17 : parent ? 12 : 13;
+            const fontSize = filled ? nested ? 14 : wide ? 15 : 17 : wide || parent ? 12 : 13;
             const labelText = studioMapLabel(title, Math.floor((nodeWidth - 16) / (fontSize * Math.min(fontScale, 1.28))));
             const moving = drag?.node.seed.id === seed.id;
             return <Pressable key={seed.id} testID={`studio-map-node-${seed.id}`} accessibilityRole="button"
               accessibilityLabel={`${title}${suggested ? '、未保存の候補' : ''}`}
-              accessibilityHint={suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の入口' : parent ? '中心から2つ先のメモ' : undefined}
+              accessibilityHint={suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の起点' : depth ? `中心から${depth}つ先のメモ` : undefined}
               {...buttonSelectionProps(active)} onPressIn={() => { dragged.current = false; }}
               accessibilityActions={arrange ? [{ name: 'left', label: '左へ移動' }, { name: 'right', label: '右へ移動' },
                 { name: 'up', label: '上へ移動' }, { name: 'down', label: '下へ移動' }] : undefined}
@@ -356,7 +361,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
                 <Text maxFontSizeMultiplier={1.1} style={[styles.centerLabel, { color: ink }]}>中心</Text>
               </View>}
               <Text maxFontSizeMultiplier={1.28} numberOfLines={2} style={[styles.nodeText, { color: ink }, filled && styles.centerText,
-                parent && styles.clusterText, wide && { fontSize, lineHeight: fontSize + 3 }]}>{labelText}</Text>
+                parent && styles.clusterText, (wide || (nested && filled)) && { fontSize, lineHeight: fontSize + 3 }]}>{labelText}</Text>
               {active && !filled && !suggested && !arrange && <View aria-hidden pointerEvents="none"
                 style={[styles.selectedPin, { backgroundColor: colors.center, borderColor: colors.art }]}>
                 <Ionicons name="checkmark" size={10} color={colors.onCenter} />
@@ -393,11 +398,11 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, routeVia,
           <Text maxFontSizeMultiplier={1.1} style={[styles.moreCount, { color: colors.ink }]}>+{hidden}</Text>
         </Pressable> : graph?.scope === 1 && <Text pointerEvents="none" style={[styles.caption, { color: colors.ink }]}>つながりはまだありません</Text>}
       </View>
-      {branch ? <Pressable ref={branch.button} accessibilityRole="button" accessibilityLabel="開いている枝をたたむ"
+      {branch ? <Pressable ref={branch.button} accessibilityRole="button" accessibilityLabel={nested ? '一段手前の枝へ戻る' : '開いている枝をたたむ'}
         accessibilityHint={branch.title} onPress={branch.onClose}
         style={({ pressed }) => [styles.mapButton, { backgroundColor: colors.bundle, borderColor: colors.border }, pressed && styles.pressed]}>
-        <Ionicons name="remove-outline" size={15} color={colors.ink} aria-hidden />
-        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: colors.ink }]}>枝をたたむ</Text>
+        <Ionicons name={nested ? 'chevron-back' : 'remove-outline'} size={15} color={colors.ink} aria-hidden />
+        <Text maxFontSizeMultiplier={1.15} style={[styles.buttonText, { color: colors.ink }]}>{nested ? '前の枝へ' : '枝をたたむ'}</Text>
       </Pressable> : wide ? <Text accessibilityLiveRegion="polite" style={[styles.wideLabel, { color: colors.ink, backgroundColor: colors.bundle }]}>広い範囲</Text>
         : onDepth && <Pressable accessibilityRole="button" {...buttonSelectionProps(expanded)}
         accessibilityLabel={expanded ? '直接のつながりに戻す' : '2つ先まで見る'} onPress={onDepth}

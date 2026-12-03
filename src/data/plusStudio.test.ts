@@ -214,19 +214,49 @@ test('opening a branch uses its real links when the broad view reaches a note by
   const index = indexMap(seeds, edges);
   const neighborhood = radialNeighbors(index, seeds[0]);
   assert.equal(neighborhood.second.find(({ id }) => id === 'photo')?.via, 'park');
-  const second = radialBranch(index, 'center', 'rain');
+  const branchPath = ['center', 'rain'];
+  const second = radialBranch(index, branchPath);
   assert.deepEqual(second, [{ id: 'photo', via: 'rain' }, { id: 'letter', via: 'rain' }]);
-  assert.deepEqual(radialBranch(index, 'center', 'photo'), []);
+  assert.deepEqual(radialBranch(index, ['center', 'photo']), []);
   const frame = { width: 294, height: 218 };
-  const graph = radialGraph(index, seeds[0], frame, [], true, undefined, 'letter', { ...neighborhood, second }, { branchId: 'rain' });
+  const graph = radialGraph(index, seeds[0], frame, [], true, undefined, 'letter', { ...neighborhood, second }, { branchPath });
   assert.ok(graph.nodes.some(({ seed, via }) => seed.id === 'letter' && via === 'rain'));
   assert.ok(graph.nodes.some(({ seed }) => seed.id === 'park'));
   assert.equal(graph.hidden, 1);
   assert.ok(graph.lines.some(({ id }) => id === connectionId('rain', 'letter')));
   assert.ok(!graph.lines.some(({ id }) => id === connectionId('center', 'letter')));
-  const shared = radialGraph(index, seeds[0], frame, [], true, undefined, 'photo', { ...neighborhood, second }, { branchId: 'rain' });
+  const shared = radialGraph(index, seeds[0], frame, [], true, undefined, 'photo', { ...neighborhood, second }, { branchPath });
   assert.ok(shared.lines.some(({ id }) => id === connectionId('rain', 'photo')));
   assert.ok(shared.lines.some(({ id }) => id === connectionId('park', 'photo')));
+});
+
+test('deep branches follow saved links without revisiting the route or turning omitted notes into edges', () => {
+  const seeds = Array.from({ length: 12 }, (_, i) => buildSeed(`deep-${i}`, { body: `枝のメモ ${i}` }, today));
+  const path = seeds.slice(0, 7).map(({ id }) => id);
+  const pairs = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [6, 8], [6, 9], [6, 10], [6, 3], [6, 11], [0, 11]];
+  const edges = pairs.map(([a, b]) => makeConnection(seeds[a].id, seeds[b].id, 'manual', today));
+  const index = indexMap(seeds, edges);
+  const tip = path.at(-1)!;
+  const second = radialBranch(index, path);
+  assert.deepEqual(second, seeds.slice(7, 11).map(({ id }) => ({ id, via: tip })));
+  assert.deepEqual(radialBranch(index, [...path, path[3]]), []);
+  assert.deepEqual(radialBranch(indexMap(seeds, edges.filter(({ id }) => id !== connectionId(path[2], path[3]))), path), []);
+  const selected = seeds[10].id;
+  for (const frame of [{ width: 296, height: 184 }, { width: 296, height: 235 }, { width: 714, height: 315 }]) {
+    const graph = radialGraph(index, seeds[0], frame, [], true, undefined, selected, { direct: [], second }, { branchPath: path });
+    assert.equal(graph.scope, path.length + second.length);
+    assert.ok(graph.nodes.some(({ seed }) => seed.id === tip));
+    assert.ok(graph.nodes.some(({ seed }) => seed.id === selected));
+    assert.ok(graph.lines.some(({ id }) => id === connectionId(tip, selected)));
+    assert.ok(graph.lines.every(({ id }) => edges.some((edge) => edge.id === id)));
+    for (const [i, node] of graph.nodes.entries()) {
+      assert.ok(node.width >= 44 && node.height >= 44);
+      assert.ok(node.x - node.width / 2 >= 0 && node.x + node.width / 2 <= frame.width);
+      assert.ok(node.y - node.height / 2 >= 0 && node.y + node.height / 2 <= frame.height);
+      for (const peer of graph.nodes.slice(i + 1)) assert.ok(Math.abs(node.x - peer.x) >= (node.width + peer.width) / 2 ||
+        Math.abs(node.y - peer.y) >= (node.height + peer.height) / 2);
+    }
+  }
 });
 
 test('short Japanese card titles split near a particle when the final line would be cramped', () => {

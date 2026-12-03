@@ -124,11 +124,17 @@ export function radialNeighbors(index: MapIndex, center: Seed): RadialNeighborho
   return { direct: branches, second };
 }
 
-export function radialBranch(index: MapIndex, centerId: string, branchId: string): RadialNeighbor[] {
-  const direct = index.adjacent.get(centerId);
-  if (!direct?.has(branchId)) return [];
-  return [...index.adjacent.get(branchId) ?? []].filter((id) => id !== centerId && !direct.has(id))
-    .map((id) => ({ id, via: branchId }));
+export function radialBranch(index: MapIndex, path: readonly string[]): RadialNeighbor[] {
+  if (path.length < 2) return [];
+  const visited = new Set<string>();
+  for (const [i, id] of path.entries()) {
+    if (visited.has(id) || (i > 0 && !index.adjacent.get(path[i - 1])?.has(id))) return [];
+    visited.add(id);
+  }
+  const direct = index.adjacent.get(path[0]);
+  const tip = path.at(-1)!;
+  return [...index.adjacent.get(tip) ?? []].filter((id) => !visited.has(id) && !direct?.has(id))
+    .map((id) => ({ id, via: tip }));
 }
 
 function mapColumns(index: MapIndex, direct: string[], hints: readonly string[], second: RadialNeighbor[], perSide: number, focus?: string, reveal?: string) {
@@ -177,10 +183,35 @@ function branchColumns(direct: string[], second: RadialNeighbor[], branchId: str
   return branchSide === 0 ? [branch, visible] : [visible, branch];
 }
 
+function deepBranchGraph(index: MapIndex, center: Seed, { width, height }: Size,
+  path: readonly string[], children: readonly RadialNeighbor[], selectedId: string | undefined, scale: number): StudioGraph {
+  const gap = 8;
+  const columns = Math.max(1, Math.min(6, Math.floor((width - 16 + gap) / 90)));
+  const cardWidth = Math.max(44, Math.min(148, (width - 16 - gap * (columns - 1)) / columns));
+  const fan = height >= 208 || columns === 1;
+  const shownChildren = children.slice(0, fan ? columns : 1);
+  const selected = children.find(({ id }) => id === selectedId);
+  if (selected && !shownChildren.includes(selected)) shownChildren[shownChildren.length - 1] = selected;
+  const start = Math.max(0, path.length - (fan ? columns : columns - 1));
+  const recent = path.slice(start).map((id, i) => ({ id, via: path[start + i - 1] }));
+  const middle = (height - 4) / 2;
+  const rows = fan ? [{ y: middle - 30, notes: recent }, { y: middle + 30, notes: shownChildren }]
+    : [{ y: middle, notes: [...recent, ...shownChildren] }];
+  const nodes = rows.flatMap(({ y, notes }) => notes.map(({ id, via }, i) => ({
+    seed: index.byId.get(id)!, via, x: width / 2 + (i - (notes.length - 1) / 2) * (cardWidth + gap), y,
+    width: Math.max(44, cardWidth * scale), height: id === center.id ? 50 : 44,
+    isCenter: id === center.id, suggested: false,
+  })));
+  const scope = path.length + children.length;
+  return { nodes, lines: linkGraph(index, nodes, []), hidden: scope - nodes.length, scope };
+}
+
 export function radialGraph(index: MapIndex, center: Seed, { width, height }: Size, suggestions: readonly Suggestion[], expanded: boolean,
-  emphasisId?: string, selectedId?: string, neighborhood = radialNeighbors(index, center), { overviewScale = 1, branchId }: {
-    overviewScale?: number; branchId?: string;
+  emphasisId?: string, selectedId?: string, neighborhood = radialNeighbors(index, center), { overviewScale = 1, branchPath }: {
+    overviewScale?: number; branchPath?: readonly string[];
   } = {}): StudioGraph {
+  const branchId = branchPath?.at(-1);
+  if (branchPath && branchPath.length > 2) return deepBranchGraph(index, center, { width, height }, branchPath, neighborhood.second, selectedId, overviewScale);
   const direct = new Set(neighborhood.direct);
   const focused = branchId && direct.has(branchId) ? branchId : undefined;
   const hints = suggestions.filter(({ from, to }) => from.id === center.id && index.byId.has(to.id) && !direct.has(to.id));
