@@ -173,11 +173,13 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await openPhotoBranch.press('Space');
     await continuationMark('旅の便り').waitFor();
     assert.equal(await continuationMark('港の写真').count(), 0);
+    assert.equal(await canvas.getByTestId('studio-map-next-connection').count(), 1);
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '旅の便り');
     await mapNote('旅の便り').click();
     assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 3);
     await button('「旅の便り」の枝を開く。2件').click();
-    await mapNote('便りの題名').waitFor();
-    assert.equal(await continuationMark('便りの題名').count(), 0);
+    await continuationMark('便りの題名').waitFor();
+    assert.equal(await canvas.getByTestId('studio-map-next-connection').count(), 2);
     await continuationMark('便りの宛名').waitFor();
     await mapNote('便りの宛名').click();
     await button('「便りの宛名」の枝を開く。1件').click();
@@ -195,6 +197,31 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('地図で「便りの題名」を選ぶ').waitFor();
     assert.equal(await button('地図で「便りの宛名」を選ぶ').count(), 0);
     await button('地図の操作画面を閉じる').click();
+
+    const titleNote = mapNote('便りの題名');
+    const originalWidth = (await titleNote.boundingBox()).width;
+    await button('地図を縮小').click();
+    await page.waitForFunction((width) => document.querySelector('[aria-label="便りの題名"][data-testid^="studio-map-node-"]')
+      ?.getBoundingClientRect().width < width, originalWidth);
+    const forkPosition = await titleNote.boundingBox();
+    await button('「便りの題名」の枝を開く。1件').click();
+    await mapNote('便りの書き出し').waitFor();
+    const branchReturn = canvas.getByTestId('studio-map-branch-return');
+    await branchReturn.getByText('便りの宛名', { exact: true }).waitFor();
+    assert.equal(await canvas.getByTestId('studio-map-next-connection').count(), 1);
+    // Reopening the first fork gives it a fresh view and keeps its earlier zoom for Back.
+    await mapNote('便りの宛名').click();
+    await button('「便りの宛名」の枝を開く。1件').click();
+    await branchReturn.getByText('便りの題名', { exact: true }).waitFor();
+    await branchReturn.click();
+    await mapNote('便りの書き出し').waitFor();
+    await branchReturn.getByText('便りの宛名', { exact: true }).waitFor();
+    await branchReturn.press('Space');
+    await mapNote('次の旅の約束').waitFor();
+    assert.equal(await titleNote.getAttribute('aria-pressed'), 'true');
+    const restored = await titleNote.boundingBox();
+    assert.ok(Math.abs(restored.width - forkPosition.width) < 2 && Math.abs(restored.x - forkPosition.x) < 2);
+
     const forks = button('途中の分かれ道を開く');
     await forks.press('Space');
     await heading('途中の分かれ道').waitFor();

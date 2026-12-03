@@ -42,6 +42,8 @@ function DockButton({ label, text, icon, onPress, primary, focusRef }: {
 }
 
 type Drawer = 'atlas' | 'nearby' | 'forks' | 'relations' | 'path' | 'actions' | 'settings' | 'connect';
+type BranchPosition = { path: readonly string[]; visit: number };
+type OpenBranch = BranchPosition & { previous?: readonly BranchPosition[] };
 type Arrangement = {
   centerId: string; selectedId: string; expanded: boolean; wasFullScreen: boolean;
   initial: readonly StudioPlacement[]; points: StudioPlacement[]; history: StudioPlacement[][];
@@ -83,7 +85,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const layout = editing ? 'radial' : preferList && requestedLayout === 'radial' ? 'list' : requestedLayout;
   const selected = editing && arrangement ? index.byId.get(arrangement.selectedId) ?? center : mapSelection;
   const [expandedViews, setExpandedViews] = React.useState<string[]>(() => startExpanded ? [JSON.stringify(['garden', center.id])] : []);
-  const [openBranches, setOpenBranches] = React.useState<ReadonlyMap<string, readonly string[]>>(() => new Map());
+  const [openBranches, setOpenBranches] = React.useState<ReadonlyMap<string, OpenBranch>>(() => new Map());
+  const branchVisit = React.useRef(0);
   const viewKey = preview?.kind ?? 'garden';
   const depthKey = JSON.stringify([viewKey, center.id]);
   const expandedInMap = expandedViews.includes(depthKey);
@@ -111,6 +114,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const forksButton = React.useRef<View>(null);
   const openBranchButton = React.useRef<View>(null);
   const closeBranchButton = React.useRef<View>(null);
+  const nextBranchNote = React.useRef<View>(null);
   const endArrangeButton = React.useRef<View>(null);
   const wasEditing = React.useRef(false);
   const restoreFocus = React.useRef<View>(null);
@@ -121,10 +125,15 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const routeTarget = routeVia && savedBranch?.to;
   const canOpenBranch = layout === 'radial' && !editing && !preview;
   const storedBranch = canOpenBranch ? openBranches.get(center.id) : undefined;
-  const branchNotes = React.useMemo(() => storedBranch ? radialBranch(index, storedBranch) : [], [index, storedBranch]);
-  const branchPath = branchNotes.length ? storedBranch : undefined;
+  const branchNotes = React.useMemo(() => storedBranch ? radialBranch(index, storedBranch.path) : [], [index, storedBranch]);
+  const branchPath = branchNotes.length ? storedBranch?.path : undefined;
   const branchId = branchPath?.at(-1);
-  const branch = branchId ? index.byId.get(branchId) : undefined;
+  const previousBranch = storedBranch?.previous?.at(-1);
+  const returnPath = React.useMemo(() => {
+    const path = previousBranch?.path ?? (storedBranch?.previous === undefined ? branchPath?.slice(0, -1) : undefined);
+    return path && radialBranch(index, path).length ? path : undefined;
+  }, [branchPath, index, previousBranch, storedBranch?.previous]);
+  const returnNote = index.byId.get(returnPath?.at(-1) ?? center.id) ?? center;
   const forks = React.useMemo(() => branchPath && branchPath.length > 2 ? radialForks(index, branchPath, branchNotes) : [], [index, branchPath, branchNotes]);
   const forkParents = React.useMemo(() => new Map(forks.flatMap(({ from, notes }) => notes.map(({ id }) => [id, from] as const))), [forks]);
   const showBeyond = expanded || !!branchId;
@@ -306,7 +315,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     if (centersOnPick(id)) { onFocus(id); return; }
     setFitRequest((before) => before + 1);
     if (drawer === 'relations' && selectedRoute && (branchPath || !routeTo(id)) && continuations.some((note) => note.id === id)) {
-      rememberBranch(selectedRoute);
+      enterBranch(selectedRoute);
       onSelect(id);
       return;
     }
@@ -323,32 +332,45 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     setDepth(!expanded);
   }
 
-  function rememberBranch(path?: readonly string[]) {
+  function setBranch(branch?: OpenBranch) {
     setOpenBranches((before) => {
       const next = new Map(before);
       next.delete(center.id);
-      if (path && path.length > 1) {
+      if (branch) {
         if (next.size >= 32) next.delete(next.keys().next().value!);
-        next.set(center.id, path);
+        next.set(center.id, branch);
       }
       return next;
     });
   }
 
+  function rememberBranch(path?: readonly string[]) {
+    setBranch(path && path.length > 1 ? { path, visit: ++branchVisit.current } : undefined);
+  }
+
+  function enterBranch(path: readonly string[]) {
+    if (branchPath?.length === path.length && path.every((id, i) => id === branchPath[i])) return;
+    const previous = branchPath && storedBranch
+      ? [...(storedBranch.previous ?? []).slice(-30), { path: branchPath, visit: storedBranch.visit }]
+      : [];
+    setBranch({ path, previous, visit: ++branchVisit.current });
+  }
+
   function openBranch() {
     if (!selectedRoute || !offeredBranch) return;
     triggerLightFeedback();
-    rememberBranch(selectedRoute);
+    enterBranch(selectedRoute);
     setFitRequest((value) => value + 1);
-    requestAnimationFrame(() => focusControl(closeBranchButton.current));
+    requestAnimationFrame(() => focusControl(nextBranchNote.current ?? foldedButton.current ?? closeBranchButton.current));
   }
 
   function foldBranch() {
     if (!branchPath || !branchId) return;
     triggerLightFeedback();
-    rememberBranch(branchPath.slice(0, -1));
-    onSelect(branchId);
-    requestAnimationFrame(() => focusControl(openBranchButton.current ?? closeBranchButton.current));
+    if (returnPath && previousBranch) setBranch({ ...previousBranch, previous: storedBranch?.previous?.slice(0, -1) });
+    else rememberBranch(returnPath);
+    onSelect(returnPath || local.direct.includes(branchId) || secondary.has(branchId) ? branchId : center.id);
+    requestAnimationFrame(() => focusControl(openBranchButton.current ?? closeBranchButton.current ?? readButton.current));
   }
 
   async function connectSelected(target: string, reason: string) {
@@ -363,7 +385,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       if (branchPath && branchId !== source) rememberBranch();
       setSavedBranch({ center: center.id, from: source, to: target }); setDepth(true); onSelect(target);
     } else if (canOpenBranch && selectedRoute && !selectedRoute.includes(target) && !direct?.has(target)) {
-      rememberBranch(selectedRoute); onSelect(target);
+      enterBranch(selectedRoute); onSelect(target);
     } else if (canOpenBranch && selectedRoute) {
       chooseFromDrawer(target);
     } else onFocus(source, target);
@@ -403,8 +425,9 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       {layout !== 'list' && <View style={[styles.diagram, layout !== 'radial' && styles.hidden]}><StudioMapCanvas
         index={index} center={center} selected={selected.id} emphasisId={preview?.emphasisId ?? routeVia} route={pathIds} palette={settings.palette}
         viewKey={editing ? 'arrangement' : viewKey} neighborhood={neighborhood} fitRequest={fitRequest}
-        branch={branch && branchPath ? { path: branchPath, title: toSeedSnippet(branch, 55), onClose: foldBranch, button: closeBranchButton,
-          forks, onForks: () => open('forks', forksButton.current), forksButton } : undefined}
+        branch={branchPath && storedBranch ? { path: branchPath, visit: storedBranch.visit, returnTitle: toSeedSnippet(returnNote, 55),
+          returnToMap: !returnPath, onClose: foldBranch, button: closeBranchButton, nextNote: nextBranchNote, forks,
+          onForks: () => open('forks', forksButton.current), forksButton } : undefined}
         hasUnshownBranch={canOpenBranch ? hasUnshownBranch : undefined}
         back={editing ? undefined : back} onDepth={neighborhood.second.length ? toggleDepth : undefined} moreButton={moreButton} foldedButton={foldedButton}
         fullScreen={editing ? undefined : { active: immersive, label: fullScreenLabel, onPress: toggleFullScreen }}
