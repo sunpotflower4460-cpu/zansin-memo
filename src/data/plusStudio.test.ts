@@ -4,8 +4,8 @@ import { buildSeed } from '../domain/gardenCommands';
 import { insightMaterials, rankInsights, settleInsight, shortlistInsights } from '../domain/plus/insights';
 import { indexMap } from '../domain/plus/map';
 import { adjacentMonth, monthDays, recordDays, saveReflection, saveStudioArrangement, saveStudioConstellationName, saveStudioPreferences } from '../domain/plus/studio';
-import { canPlaceStudioNode, constellationFigure, constellationGroups, expandStudioHorizon, placeStudioNodes, radialBranch, radialForks, radialGraph,
-  radialNeighbors, studioMapLabel, studioOuterRowSpace } from '../domain/plus/studioGraph';
+import { canPlaceStudioNode, constellationFigure, constellationGroups, placeStudioNodes, radialBranch, radialForks, radialGraph,
+  radialNeighbors, radialOverviewGraph, studioMapLabel } from '../domain/plus/studioGraph';
 import { buildPlusTextExport } from '../utils/plusExport';
 import { connectionId, makeConnection } from './gardenModel';
 import { emptyStoreV3, parseStoreV3, serializeStoreV3 } from './gardenV3Model';
@@ -311,37 +311,58 @@ test('a saved link between neighboring cards stays on the same side of a small m
   }
 });
 
-test('zooming out uncovers actual outer notes and leaves their paths tappable on a narrow map', () => {
-  const seeds = ['walk', 'street', 'photo', 'letter', 'reply', 'meet', 'market'].map((id) => buildSeed(id, { body: id }, today));
-  const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [0, 6]]
+test('the two zoom-out steps reveal outward paths and fit the entire connected map', () => {
+  const seeds = ['walk', 'street', 'photo', 'letter', 'reply', 'meet', 'market', 'tea', 'title', 'intro', 'isolated']
+    .map((id) => buildSeed(id, { body: id }, today));
+  const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [0, 6], [6, 7], [3, 8], [8, 9]]
     .map(([a, b]) => makeConnection(seeds[a].id, seeds[b].id, 'manual', today));
   const index = indexMap(seeds, edges);
-  const frame = { width: 296, height: 238 };
-  const innerFrame = { ...frame, height: frame.height - studioOuterRowSpace };
   const center = seeds[0];
-  for (const [scale, nextId] of [[0.8, 'letter'], [0.68, 'reply']] as const) {
-    const options = { overviewScale: scale };
-    const near = radialGraph(index, center, frame, [], true, undefined, 'photo', undefined, options);
-    const inner = radialGraph(index, center, innerFrame, [], true, undefined, 'photo', undefined, options);
-    const wider = expandStudioHorizon(index, center.id, frame, near, inner, [], scale, undefined, 'photo');
-    assert.ok(wider.nodes.length > near.nodes.length);
-    const outward = wider.nodes.find(({ seed }) => seed.id === nextId);
-    assert.deepEqual(outward?.outerRoute, seeds.slice(0, nextId === 'letter' ? 4 : 5).map(({ id }) => id));
-    assert.ok(wider.nodes.some(({ seed }) => seed.id === 'photo'));
-    assert.ok(wider.lines.every(({ id }) => edges.some((edge) => edge.id === id)));
-    for (const node of wider.nodes) {
-      assert.ok(node.width >= 44 && node.height >= 44);
-      assert.ok(canPlaceStudioNode(wider, node, node));
+  for (const width of [296, 366, 700]) {
+    const frame = { width, height: 250 };
+    const near = radialGraph(index, center, frame, [], true);
+    const wide = radialOverviewGraph(index, center, frame, false);
+    const all = radialOverviewGraph(index, center, frame, true);
+    assert.ok(wide.nodes.length > near.nodes.length);
+    assert.equal(wide.nodes.find(({ seed }) => seed.id === 'letter')?.via, 'photo');
+    assert.ok(wide.hidden > 0);
+    assert.equal(all.scope, 10);
+    assert.equal(all.hidden, 0);
+    assert.deepEqual(new Set(all.nodes.map(({ seed }) => seed.id)), new Set(seeds.slice(0, -1).map(({ id }) => id)));
+    assert.deepEqual(new Set(all.lines.map(({ id }) => id)), new Set(edges.map(({ id }) => id)));
+    const node = (id: string) => all.nodes.find(({ seed }) => seed.id === id)!;
+    assert.equal(node('walk').x, width / 2);
+    assert.equal(node('walk').y, frame.height / 2);
+    assert.ok(node('street').x < node('walk').x && node('market').x > node('walk').x);
+    assert.notEqual(node('meet').y, node('intro').y);
+    assert.equal(node('meet').overviewDepth, 5);
+    for (const card of all.nodes) {
+      assert.ok(card.x - card.width / 2 >= 0 && card.x + card.width / 2 <= width);
+      assert.ok(card.y - card.height / 2 >= 50 && card.y + card.height / 2 <= frame.height - 50);
+      assert.ok(canPlaceStudioNode(all, card, card));
     }
   }
-  const branchPath = ['walk', 'street', 'photo', 'letter'];
-  const second = radialBranch(index, branchPath);
-  const options = { branchPath, overviewScale: 0.8, forks: radialForks(index, branchPath, second) };
-  const neighborhood = { ...radialNeighbors(index, center), second };
-  const near = radialGraph(index, center, frame, [], true, undefined, 'letter', neighborhood, options);
-  const inner = radialGraph(index, center, innerFrame, [], true, undefined, 'letter', neighborhood, options);
-  const wider = expandStudioHorizon(index, center.id, frame, near, inner, [], 0.8, branchPath, 'letter');
-  assert.deepEqual(wider.nodes.find(({ seed }) => seed.id === 'meet')?.outerRoute, [...branchPath, 'reply', 'meet']);
+  const open = radialOverviewGraph(index, center, { width: 296, height: 250 }, false, ['walk', 'street', 'photo'], 'meet');
+  assert.ok(open.nodes.some(({ seed, via }) => seed.id === 'meet' && via === 'reply'));
+});
+
+test('the maximum overview includes all dense branches and saved cross-links without adding disconnected notes', () => {
+  const seeds = Array.from({ length: 309 }, (_, i) => buildSeed(`note-${i}`, { body: `note ${i}` }, today));
+  const pairs = seeds.slice(1, 306).map((_, i) => [i < 198 ? 0 : i, i + 1]);
+  pairs.push([42, 60], [306, 307]);
+  const edges = pairs.map(([a, b]) => makeConnection(seeds[a].id, seeds[b].id, 'manual', today));
+  const index = indexMap(seeds, edges);
+  const frame = { width: 296, height: 232 };
+  const graph = radialOverviewGraph(index, seeds[0], frame, true);
+  assert.equal(graph.scope, 306);
+  assert.equal(graph.hidden, 0);
+  assert.equal(graph.nodes.length, 306);
+  assert.equal(graph.lines.length, 306);
+  assert.ok(graph.lines.some(({ id }) => id === connectionId('note-42', 'note-60')));
+  assert.equal(graph.nodes.find(({ seed }) => seed.id === 'note-305')?.overviewDepth, 108);
+  assert.equal(new Set(graph.nodes.map(({ x, y }) => `${x},${y}`)).size, graph.nodes.length);
+  assert.equal(radialOverviewGraph(index, seeds[307], frame, true).scope, 2);
+  assert.equal(radialOverviewGraph(index, seeds[308], frame, true).scope, 1);
 });
 
 test('a saved constellation name stays with its notes after reload and after its group grows', () => {

@@ -89,6 +89,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const selected = editing && arrangement ? index.byId.get(arrangement.selectedId) ?? center : mapSelection;
   const [expandedViews, setExpandedViews] = React.useState<string[]>(() => startExpanded ? [JSON.stringify(['garden', center.id])] : []);
   const [openBranches, setOpenBranches] = React.useState<ReadonlyMap<string, OpenBranch>>(() => new Map());
+  const [overviewRoute, setOverviewRoute] = React.useState<readonly string[]>();
   const branchVisit = React.useRef(0);
   const viewKey = preview?.kind ?? 'garden';
   const depthKey = JSON.stringify([viewKey, center.id]);
@@ -176,14 +177,18 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   }, [center.id, expanded, hints, index.byId, index.edges, neighborhood, preview]);
   const hiddenNotes = React.useMemo(() => nearby.ids.filter((id) => !visibleNotes.has(id)), [nearby.ids, visibleNotes]);
   const pending = hints.find(({ to }) => to.id === selected.id);
+  const overviewSelection = React.useMemo(() => canOpenBranch && overviewRoute?.[0] === center.id && overviewRoute.at(-1) === selected.id
+    && overviewRoute.every((id, i) => i === 0 || index.adjacent.get(overviewRoute[i - 1])?.has(id)) ? overviewRoute : undefined,
+  [canOpenBranch, center.id, index.adjacent, overviewRoute, selected.id]);
 
   function forkRoute(id: string) {
     const parent = forkParents.get(id);
     return parent && branchPath ? branchPath.slice(0, branchPath.indexOf(parent) + 1) : undefined;
   }
 
-  function routeTo(id: string): string[] | undefined {
+  function routeTo(id: string): readonly string[] | undefined {
     if (id === center.id) return undefined;
+    if (id === selected.id && overviewSelection) return overviewSelection;
     if (branchPath) {
       const step = branchPath.indexOf(id);
       if (step > 0) return branchPath.slice(0, step + 1);
@@ -197,7 +202,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   }
 
   const selectedRoute = pending ? undefined : routeTo(selected.id);
-  const pathIds = selectedRoute && (selectedRoute.length === 2 || showBeyond || layout !== 'radial') ? selectedRoute : undefined;
+  const pathIds = selectedRoute && (selectedRoute.length === 2 || overviewSelection || showBeyond || layout !== 'radial') ? selectedRoute : undefined;
   const path = pathIds?.map((id) => index.byId.get(id)!);
   const abbreviated = Boolean(path && path.length > (compact ? 3 : 4));
   const trailStops = path && (abbreviated ? [path[0], path.at(-2)!] : path.slice(0, -1));
@@ -294,15 +299,12 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     setDrawer(next);
   }
 
-  function chooseNode(id: string, outerRoute?: readonly string[]) {
+  function chooseNode(id: string, pathFromOverview?: readonly string[]) {
     if (editing) {
       setArrangement((before) => before && before.selectedId !== id ? { ...before, selectedId: id } : before);
       return;
     }
-    if (canOpenBranch && outerRoute && outerRoute.length > 2) {
-      const known = routeTo(id);
-      if (known?.length !== outerRoute.length || outerRoute.some((step, i) => step !== known[i])) enterBranch(outerRoute.slice(0, -1));
-    }
+    setOverviewRoute(canOpenBranch ? pathFromOverview : undefined);
     if (layout === 'radial' && !showBeyond && secondary.has(id)) setDepth(true);
     onSelect(id);
     const suggestion = hints.find(({ to }) => to.id === id);
@@ -357,6 +359,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   }
 
   function setBranch(branch?: OpenBranch) {
+    setOverviewRoute(undefined);
     setOpenBranches((before) => {
       const next = new Map(before);
       next.delete(center.id);

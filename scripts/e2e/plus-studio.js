@@ -390,6 +390,18 @@ async function checkDenseSmallMap(browser) {
     assert.ok(Math.abs((await center.boundingBox()).width - near.width) < 2);
     await button('直接のつながりに戻す').tap();
 
+    const allNotes = canvas.getByText('全60件', { exact: true });
+    await button('地図を縮小').tap();
+    await button('地図を縮小').tap();
+    await allNotes.waitFor();
+    assert.ok(await button('地図を縮小').isDisabled());
+    assert.equal(await canvas.getByTestId(/^studio-map-node-/).count(), 60);
+    assert.equal(await canvas.getByTestId('studio-map-folded-branch').count(), 0);
+    const last = canvas.getByTestId('studio-map-node-example-63');
+    await last.tap();
+    assert.equal(await last.getAttribute('aria-pressed'), 'true');
+    await button('地図を画面に合わせる').tap();
+
     const frame = await canvas.boundingBox();
     const touch = await page.context().newCDPSession(page);
     const touchPoints = (radius) => [-1, 1].map((side, id) => ({ id,
@@ -400,11 +412,10 @@ async function checkDenseSmallMap(browser) {
       for (const radius of moves) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints(radius) });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
-    const wide = canvas.getByText('広い範囲', { exact: true });
     await pinch([96, 90, 80, 68, 58, 46]);
-    await wide.waitFor();
+    await allNotes.waitFor();
     await pinch([30, 38, 47, 59, 72, 87, 100]);
-    await wide.waitFor({ state: 'hidden' });
+    await allNotes.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => visualViewport.scale), 1);
     await button('地図を画面に合わせる').tap();
     await touch.detach();

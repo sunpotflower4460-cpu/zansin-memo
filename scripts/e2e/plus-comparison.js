@@ -159,7 +159,18 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await button('地図を縮小').click();
     await mapNote('旅の便り').waitFor();
     assert.ok(await canvas.getByTestId(/^studio-map-node-/).count() > localCount);
+    await button('地図を縮小').click();
+    await canvas.getByText('全10件', { exact: true }).waitFor();
+    assert.ok(await button('地図を縮小').isDisabled());
+    assert.equal(await canvas.getByTestId(/^studio-map-node-/).count(), 10);
+    await mapNote('次の旅の約束').click();
+    assert.equal(await mapNote('次の旅の約束').getAttribute('aria-pressed'), 'true');
+    assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 5);
+    await mapNote('便りの書き出し').click();
+    assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 5);
+    assert.equal(await canvas.getByTestId(/^studio-map-node-/).count(), 10);
     await button('地図を画面に合わせる').click();
+    await mapNote('旅のしおり').click();
     await mapNote('旅の便り').waitFor({ state: 'detached' });
     // The map previews another step before the note is selected.
     await continuationMark('港の写真').waitFor();
@@ -245,6 +256,13 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     assert.equal(await titleNote.getAttribute('aria-pressed'), 'true');
     const restored = await titleNote.boundingBox();
     assert.ok(Math.abs(restored.width - forkPosition.width) < 2 && Math.abs(restored.x - forkPosition.x) < 2);
+
+    await button('地図を縮小').click();
+    await canvas.getByText('全10件', { exact: true }).waitFor();
+    await mapNote('便りの書き出し').waitFor();
+    assert.equal(await canvas.getByTestId(/^studio-map-node-/).count(), 10);
+    await button('地図を拡大').click();
+    await branchReturn.waitFor();
 
     const forks = button('途中の分かれ道を開く');
     await forks.press('Space');
