@@ -3,21 +3,20 @@ import * as React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { theme } from '../styles/theme';
 import { focusControl } from './PlusUI';
-import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles, type StudioIcon } from './StudioUI';
+import { StudioAssemblyPreview, StudioPaperPreview } from './StudioPreviews';
+import { StudioAction, StudioRow, StudioTitle, studioColors, studioStyles } from './StudioUI';
 
-function LibraryTile({ label, title, detail, icon, count, warm, onPress }: {
-  label: string; title: string; detail: string; icon: StudioIcon; count: number; warm?: boolean; onPress: () => void;
+function LibraryTile({ label, title, detail, preview, count, onPress }: {
+  label: string; title: string; detail: string; preview: React.ReactNode; count: number; onPress: () => void;
 }) {
-  const ink = warm ? '#754b37' : studioColors.green;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={count ? `${detail}。保存済み${count}件` : detail} onPress={onPress}
     style={({ pressed }) => [styles.tile, pressed && studioStyles.quiet]}>
     <View style={styles.tileTop}>
-      <Ionicons aria-hidden name={icon} size={23} color={ink} />
+      {preview}
       <Ionicons aria-hidden name="chevron-forward" size={16} color={studioColors.muted} />
     </View>
     <Text style={styles.tileTitle}>{title}</Text>
-    <Text style={[studioStyles.muted, styles.tileDetail]}>{detail}</Text>
-    {count > 0 && <Text style={[styles.count, { color: ink }]}>{count}件</Text>}
+    {count > 0 && <Text style={styles.count}>{count}件</Text>}
   </Pressable>;
 }
 
@@ -36,8 +35,10 @@ export function StudioMore({ drafts, works, onAtelier, onCollection, onArrange, 
   return <ScrollView style={studioStyles.root} contentContainerStyle={studioStyles.content}>
     <StudioTitle title="その他" />
     {(onAtelier || onCollection) && <View style={[styles.library, fontScale > 1.3 && styles.libraryStack]}>
-      {onAtelier && <LibraryTile label="アトリエを開く" title="アトリエ" detail="メモから案をつくる" icon="construct-outline" count={drafts} onPress={onAtelier} />}
-      {onCollection && <LibraryTile label="作品集を開く" title="作品集" detail="作品を残す・読み返す" icon="albums-outline" count={works} warm onPress={onCollection} />}
+      {onAtelier && <LibraryTile label="アトリエを開く" title="アトリエ" detail="メモから案をつくる" count={drafts} onPress={onAtelier}
+        preview={<StudioAssemblyPreview />} />}
+      {onCollection && <LibraryTile label="作品集を開く" title="作品集" detail="作品を残す・読み返す" count={works} onPress={onCollection}
+        preview={<StudioPaperPreview strips={[0, 1]} bridge />} />}
     </View>}
     <View style={styles.rows}>
       <StudioRow label="地図の範囲・配置を編集" title="地図を整える" icon="git-network-outline" onPress={() => setMapTools(true)} />
@@ -51,11 +52,10 @@ export function StudioMore({ drafts, works, onAtelier, onCollection, onArrange, 
 const styles = StyleSheet.create({
   library: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
   libraryStack: { flexDirection: 'column' },
-  tile: { flex: 1, minWidth: 0, minHeight: 108, padding: 12, gap: 3, backgroundColor: studioColors.surface,
+  tile: { flex: 1, minWidth: 0, minHeight: 100, padding: 12, gap: 5, backgroundColor: studioColors.surface,
     borderColor: studioColors.rule, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth },
   tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   tileTitle: { color: studioColors.text, fontSize: 20, lineHeight: 28, fontWeight: '700', fontFamily: theme.fonts.serif },
-  tileDetail: { flexGrow: 1 },
-  count: { fontSize: 12, fontWeight: '700', paddingTop: 2 },
+  count: { color: studioColors.muted, fontSize: 12, fontWeight: '700' },
   rows: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule },
 });

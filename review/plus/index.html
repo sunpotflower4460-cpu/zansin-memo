@@ -49,8 +49,8 @@
           <img src="./media/sample-spread.webp" width="366" height="370" alt="ベランダ菜園から日当たり・鉢・水やり・野菜へ四方に線が伸びる" loading="lazy">
         </a>
         <a class="sample-card" href="./try/?plus=map&amp;view=mindmap&amp;pattern=paths" aria-label="枝の先へ伸びる例を開く">
-          <div class="sample-copy"><div><h3>枝の先へ伸びる</h3><p>旅のしおり</p></div><span aria-hidden="true">↗</span></div>
-          <img src="./media/sample-paths.webp" width="366" height="370" alt="旅のしおりから、朝の散歩を経て港の写真へ、町の市場を経ておみやげへ線が続く" loading="lazy">
+          <div class="sample-copy"><div><h3>枝の先へ伸びる</h3><p>途中で分かれる旅のしおり</p></div><span aria-hidden="true">↗</span></div>
+          <img src="./media/sample-paths.webp" width="366" height="370" alt="旅の便りから分かれた便りの題名を開き、先の便りの書き出しが色つきで表示される" loading="lazy">
         </a>
         <a class="sample-card" href="./try/?plus=map&amp;view=mindmap&amp;pattern=linked" aria-label="枝どうしがつながる例を開く">
           <div class="sample-copy"><div><h3>枝どうしがつながる</h3><p>読書会の準備</p></div><span aria-hidden="true">↗</span></div>
@@ -74,50 +74,56 @@
       <article class="feature-panel map" id="feature-map" data-panel>
         <div class="feature-copy">
           <p class="feature-kicker">マインドマップ</p>
-          <h3>遠くのメモまで<br>つながりをたどる</h3>
-          <p>「雨の日の音」を選び、「枝 +1」を押すと、その先が同じ地図に開きます。全体図の「一覧」でも枝を開閉できます。</p>
+          <h3>中心から伸びる枝を<br>ひと目で見渡す</h3>
+          <p>「−」を最後まで押すと、中心から線でたどれるメモがすべて現れます。「旅のしおり」の例は全10件です。</p>
           <div class="feature-actions">
-            <a class="button primary" href="./try/?plus=map&amp;view=mindmap">マインドマップを開く <span aria-hidden="true">↗</span></a>
+            <a class="button primary" href="./try/?plus=map&amp;view=mindmap&amp;pattern=paths">広い地図を試す <span aria-hidden="true">↗</span></a>
             <a class="button secondary" href="./try/?plus=map">全体図を開く</a>
           </div>
         </div>
-        <div class="screen"><img src="./media/map.webp" alt="全体図の一覧。雨の日の音の枝を開くと、写真と便りのメモがたどる順に並ぶ" width="390" height="740"></div>
+        <div class="screen"><img src="./media/map.webp" alt="旅のしおりを中心に枝が伸び、枝の先まで全10件のメモを表示した地図" width="390" height="740"></div>
       </article>
       <article class="feature-panel stars" id="feature-stars" data-panel>
         <div class="feature-copy">
           <p class="feature-kicker">星座</p>
-          <h3>話題から<br>メモを見つける</h3>
-          <p>「街歩き」などの話題ごとに、メモの題名と一節が並びます。気になる星座を開いて、なぜ集まったのかを読みながら探せます。</p>
+          <h3>つないだメモで<br>名前のある星座を</h3>
+          <p>「保存した線」で星座を開き、「名前を付ける」から好きな名前を保存できます。</p>
           <a class="button primary" href="./try/?plus=stars">星座を開く <span aria-hidden="true">↗</span></a>
         </div>
-        <div class="screen"><img src="./media/stars.webp" alt="話題の星座に、街歩きや散歩などの題名とメモの件数が並ぶ" width="390" height="740" loading="lazy"></div>
+        <div class="screen"><img src="./media/stars.webp" alt="音から始まる星座と名前を付けた、二つのメモが線で結ばれた星図" width="390" height="740" loading="lazy"></div>
       </article>
       <article class="feature-panel connect" id="feature-connect" data-panel>
         <div class="feature-copy">
           <p class="feature-kicker">つなぐ</p>
           <h3>二つのメモの<br>接点を見つける</h3>
-          <p>「写真を一枚選んで書く」なら、記録したい一節と、写真を撮っている一節を読み比べられます。自分の理由を添えてつなぐか、一節を作業台へ渡せます。</p>
+          <p>小さなカードを選ぶと、その候補の一節に切り替わります。接点を見つけたら、メモをつなぐか一節を作業台へ渡せます。</p>
           <a class="button primary" href="./try/?plus=connect">つながりの候補を見る <span aria-hidden="true">↗</span></a>
         </div>
-        <div class="screen"><img src="./media/connect.webp" alt="つながりの候補で、目的と手がかりの一節を横に並べて読む" width="390" height="740" loading="lazy"></div>
+        <div class="screen"><img src="./media/connect.webp" alt="上に選べる候補カードが並び、下には選んだ候補の二つの一節が並ぶ" width="390" height="740" loading="lazy"></div>
       </article>
       <article class="feature-panel atelier" id="feature-atelier" data-panel>
         <div class="feature-copy">
           <p class="feature-kicker">アトリエ</p>
           <h3>一節を置き、<br>入れ替えて試す</h3>
-          <p>一節を素材カードに置くと、体験・実験・便りの案が出ます。カードを入れ替えたり「別案」を引いたりして、同じ素材からいくつもの案を試せます。</p>
-          <a class="button primary" href="./try/?plus=atelier">素材入りの作業台を開く <span aria-hidden="true">↗</span></a>
+          <p>二つの素材から一枚の案ができる絵を押すと、作業台が開きます。同じ素材を使って、レシピの別案も試せます。</p>
+          <div class="feature-actions">
+            <a class="button primary" href="./try/?plus=atelier&amp;view=library">アトリエの入口を開く <span aria-hidden="true">↗</span></a>
+            <a class="button secondary" href="./try/?plus=atelier">素材入りの作業台を開く</a>
+          </div>
         </div>
-        <div class="screen"><img src="./media/atelier.webp" alt="散歩と写真の一節を置いた作業台。素材の間に入れ替えボタンがある" width="390" height="740" loading="lazy"></div>
+        <div class="screen"><img src="./media/atelier-library.webp" alt="アトリエの入口。色の違う二つの素材カードから一枚の紙へ矢印が伸びる" width="390" height="740" loading="lazy"></div>
       </article>
       <article class="feature-panel works" id="feature-works" data-panel>
         <div class="feature-copy">
           <p class="feature-kicker">作品集</p>
           <h3>一節を重ね、<br>一枚の作品に</h3>
-          <p>使いたい一節を並べて、間に自分の言葉を添えられます。見本では、散歩と写真の一節から日記の一枚を綴りました。</p>
-          <a class="button primary" href="./try/?plus=works">作品の見本を開く <span aria-hidden="true">↗</span></a>
+          <p>紙の色、文字の位置、出典、地図の場所を、小さな紙面を見比べて選べます。</p>
+          <div class="feature-actions">
+            <a class="button primary" href="./try/?plus=works&amp;view=paper">紙面の設定を試す <span aria-hidden="true">↗</span></a>
+            <a class="button secondary" href="./try/?plus=works">作品の見本を開く</a>
+          </div>
         </div>
-        <div class="screen"><img src="./media/works.webp" alt="一枚から始まる日記。色の違う一節の間に自分の言葉を綴った紙面" width="390" height="740" loading="lazy"></div>
+        <div class="screen"><img src="./media/works.webp" alt="紙面の設定。和紙と白い紙、左寄せと中央、地図が上と下の小さな紙面が並ぶ" width="390" height="740" loading="lazy"></div>
       </article>
     </section>
     <section class="wrap status" id="status" aria-labelledby="status-title">

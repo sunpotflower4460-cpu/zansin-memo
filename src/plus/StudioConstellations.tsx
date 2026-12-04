@@ -2,15 +2,16 @@ import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
-import type { StudioPreferences } from '../domain/plus/contracts';
+import { studioConstellationNameLimit, type StudioConstellationName, type StudioPreferences } from '../domain/plus/contracts';
 import type { MapIndex } from '../domain/plus/map';
 import { studioGroupPreview, topicConstellations } from '../domain/plus/studioAtlas';
 import { constellationFigure, constellationGroups, type ConstellationFigure, type ConstellationGroup } from '../domain/plus/studioGraph';
 import type { Seed } from '../domain/types';
 import { theme } from '../styles/theme';
 import { buildMatchExcerpt, normalizeSearchText, searchableText, toSeedSnippet } from '../utils/seedText';
-import { PlusInput, focusControl } from './PlusUI';
+import { PlusInput, buttonSelectionProps, focusControl } from './PlusUI';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
+import { StudioMapPreview, StudioSkyPreview } from './StudioPreviews';
 import { IconButton, StudioAction, StudioSegments, studioColors, studioStyles } from './StudioUI';
 
 export const constellationPalettes = {
@@ -22,6 +23,43 @@ type SkyColors = typeof constellationPalettes[StudioPreferences['palette']];
 const directoryPage = 18;
 const notePage = 12;
 const diagramPage = 6;
+const noNames: readonly StudioConstellationName[] = [];
+
+export type SaveConstellationName = (seedId: string, name: string, expected?: StudioConstellationName) => Promise<string | undefined>;
+
+function ConstellationNameEditor({ group, onSave, onClose }: {
+  group: ConstellationGroup; onSave: SaveConstellationName; onClose: () => void;
+}) {
+  const [original] = React.useState(() => ({ name: group.customName, seedId: group.customName?.anchorSeedId ?? group.seedIds[0] }));
+  const [name, setName] = React.useState(original.name?.name ?? '');
+  const [error, setError] = React.useState<string>();
+  const [saving, setSaving] = React.useState(false);
+  const saveLock = React.useRef(false);
+  async function save() {
+    if (!name.trim() || saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const failure = await onSave(original.seedId, name, original.name);
+      if (failure) setError(failure);
+      else onClose();
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
+  }
+  return <View style={studioStyles.card} onAccessibilityEscape={saving ? undefined : onClose}>
+    <Text style={studioStyles.subtitle}>星座の名前</Text>
+    <PlusInput accessibilityLabel="星座の名前" autoFocus placeholder={group.label} value={name} onChangeText={setName}
+      maxLength={studioConstellationNameLimit} editable={!saving} returnKeyType="done" onSubmitEditing={() => void save()} />
+    {!!error && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{error}</Text>}
+    <View style={studioStyles.wrap}>
+      <StudioAction label="星座の名前を保存" title="保存" icon="checkmark" primary disabled={saving || !name.trim()} onPress={() => void save()} />
+      <StudioAction label="名前の編集をやめる" title="キャンセル" disabled={saving} onPress={onClose} />
+    </View>
+  </View>;
+}
 
 function groupBasis(group: ConstellationGroup) {
   if (group.basis === 'category') return '共通のカテゴリ';
@@ -52,18 +90,20 @@ function NoteRow({ note, excerpt, onPress }: { note: Seed; excerpt?: string; onP
   </Pressable>;
 }
 
-function StarDiagram({ figure, colors, index, onPick }: {
-  figure: ConstellationFigure; colors: SkyColors; index: MapIndex; onPick: (id: string) => void;
+function StarDiagram({ figure, colors, index, selected, onPick }: {
+  figure: ConstellationFigure; colors: SkyColors; index: MapIndex; selected?: string; onPick: (id: string) => void;
 }) {
   const { fontScale } = useWindowDimensions();
   const nodeHeight = Math.round(58 * Math.max(1, Math.min(1.5, fontScale)));
-  const rowHeight = nodeHeight + 20;
-  const height = Math.ceil(figure.stars.length / 2) * rowHeight + 16;
+  const rowHeight = nodeHeight + 18;
+  const pair = figure.stars.length === 2;
+  const height = Math.ceil(figure.stars.length / 2) * rowHeight + (pair ? 21 : 20);
   const points = new Map(figure.stars.map(({ id }, i) => {
     const alone = i % 2 === 0 && i === figure.stars.length - 1;
-    const x = alone ? 50 : i % 2 === 1 ? 75 : 25;
-    const y = 16 + nodeHeight / 2 + Math.floor(i / 2) * rowHeight + (i % 2 === 1 ? 6 : 0);
-    return [id, { x, y }];
+    const x = alone ? 50 : i % 2 === 1 ? 74 : 26;
+    const stagger = pair ? i === 0 ? 15 : 0 : i % 2 === 1 ? 7 : 0;
+    const top = 12 + Math.floor(i / 2) * rowHeight + stagger;
+    return [id, { x, top, y: top + 12 }];
   }));
   return <View testID="studio-constellation-figure" style={[styles.figure, { height, backgroundColor: colors.space }]}>
     <View style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
@@ -71,46 +111,58 @@ function StarDiagram({ figure, colors, index, onPick }: {
         {figure.lines.map(({ id, a, b }) => {
           const from = points.get(a.id)!;
           const to = points.get(b.id)!;
-          return <Line key={id} testID="studio-constellation-line" x1={`${from.x}%`} y1={from.y} x2={`${to.x}%`} y2={to.y}
-            stroke={colors.light} strokeWidth={1.5} opacity={0.66} />;
+          const active = a.id === selected || b.id === selected;
+          return <Line key={id} testID={active ? 'studio-constellation-active-line' : 'studio-constellation-line'}
+            x1={`${from.x}%`} y1={from.y} x2={`${to.x}%`} y2={to.y} stroke={active ? colors.focus : colors.light}
+            strokeWidth={active ? 2.5 : 1.4} opacity={active ? 1 : selected ? 0.34 : 0.68} />;
         })}
       </Svg>
     </View>
-    {figure.stars.map(({ id }) => {
-      const { x, y } = points.get(id)!;
+    {figure.stars.map(({ id, anchor }) => {
+      const { x, top } = points.get(id)!;
       const title = toSeedSnippet(index.byId.get(id)!, 64);
+      const active = id === selected;
       return <Pressable key={id} testID={`studio-constellation-star-${id}`} accessibilityRole="button" accessibilityLabel={`星「${title}」を選ぶ`}
-        onPress={() => onPick(id)} style={({ pressed }) => [styles.starTarget, { left: `${x - 21.5}%`, top: y - nodeHeight / 2, height: nodeHeight,
-          backgroundColor: colors.rule, borderColor: colors.light }, pressed && studioStyles.quiet]}>
-        <Ionicons name="star" size={11} color={colors.focus} />
-        <Text numberOfLines={2} maxFontSizeMultiplier={1.5} style={[styles.starTitle, { color: colors.ink }]}>{title}</Text>
+        {...buttonSelectionProps(active)}
+        onPress={() => onPick(id)} style={({ pressed }) => [styles.starTarget, { left: `${x - 21.5}%`, top, height: nodeHeight }, pressed && studioStyles.quiet]}>
+        <View aria-hidden style={[styles.beacon, { backgroundColor: colors.space, borderColor: active ? colors.focus : 'transparent' }]}>
+          <Ionicons name={anchor ? 'sparkles' : 'star'} size={anchor ? 17 : 13} color={colors.focus} />
+        </View>
+        <Text numberOfLines={2} maxFontSizeMultiplier={1.5} style={[styles.starTitle, {
+          color: active ? colors.space : colors.ink, backgroundColor: active ? colors.focus : colors.rule,
+        }]}>{title}</Text>
       </Pressable>;
     })}
   </View>;
 }
 
-export function StudioConstellations({ index, centerId, palette, fullScreen, onRead, onMindMap, materials }: {
+export function StudioConstellations({ index, centerId, palette, fullScreen, onRead, onMindMap, materials, names = noNames, initialLinkedSeed, onSaveName }: {
   index: MapIndex; centerId: string; palette: StudioPreferences['palette'];
   fullScreen: { active: boolean; label: string; onPress: () => void };
   onRead: (id: string, onReturn: () => void, backLabel?: string) => void; onMindMap: (id: string) => void; materials?: StudioMaterials;
+  names?: readonly StudioConstellationName[]; initialLinkedSeed?: string; onSaveName?: SaveConstellationName;
 }) {
   const colors = constellationPalettes[palette];
-  const [lens, setLens] = React.useState<'topics' | 'links'>('topics');
+  const { width, height, fontScale } = useWindowDimensions();
+  const [lens, setLens] = React.useState<'topics' | 'links'>(initialLinkedSeed ? 'links' : 'topics');
   const topics = lens === 'topics';
-  const groups = React.useMemo(() => topics ? topicConstellations(index) : constellationGroups(index), [index, topics]);
-  const [groupId, setGroupId] = React.useState<string>();
+  const groups = React.useMemo(() => topics ? topicConstellations(index) : constellationGroups(index, names), [index, names, topics]);
+  const [initialGroup] = React.useState(() => initialLinkedSeed ? groups.find(({ linked, seedIds }) => linked && seedIds.includes(initialLinkedSeed)) : undefined);
+  const [groupId, setGroupId] = React.useState(initialGroup?.id);
   const [seedId, setSeedId] = React.useState<string>();
   const [query, setQuery] = React.useState('');
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [filter, setFilter] = React.useState('');
   const [groupLimit, setGroupLimit] = React.useState(directoryPage);
   const [noteLimit, setNoteLimit] = React.useState(notePage);
-  const [plot, setPlot] = React.useState<number>();
+  const [plot, setPlot] = React.useState<number | undefined>(() => initialGroup && initialGroup.seedIds.length <= diagramPage && fontScale <= 1.3 ? 0 : undefined);
+  const [editingName, setEditingName] = React.useState(false);
   const scroll = React.useRef<ScrollView>(null);
   const back = React.useRef<View>(null);
   const original = React.useRef<View>(null);
+  const nameButton = React.useRef<View>(null);
   const returnTo = React.useRef<View>(null);
-  const jump = React.useRef<number>(undefined);
+  const jump = React.useRef<number>(initialGroup ? 0 : undefined);
   const offset = React.useRef(0);
   const directoryOffset = React.useRef(0);
   const groupOffset = React.useRef(0);
@@ -137,6 +189,8 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
     const seedIds = notes.slice(plotIndex * diagramPage, (plotIndex + 1) * diagramPage).map(({ id }) => id);
     return constellationFigure(index, { ...group, seedIds, linked: false }, diagramPage);
   }, [group, index, notes, plotIndex]);
+  const selectedStar = selected ? plotted?.stars.some(({ id }) => id === selected.id) : false;
+  const detailOnly = selectedStar ? undefined : selected;
   const related = React.useMemo(() => {
     if (!group || !selected) return [];
     const members = new Set(group.seedIds);
@@ -159,26 +213,38 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
 
   function enter(next: ConstellationGroup, initialFilter = '') {
     Keyboard.dismiss();
+    setEditingName(false);
     directoryOffset.current = offset.current;
     jump.current = 0; setGroupId(next.id); setSeedId(undefined);
-    setFilterOpen(Boolean(initialFilter)); setFilter(initialFilter); setNoteLimit(notePage); setPlot(undefined);
+    setFilterOpen(Boolean(initialFilter)); setFilter(initialFilter); setNoteLimit(notePage);
+    const showChart = !initialFilter && next.seedIds.length > 1 && next.seedIds.length <= diagramPage && fontScale <= 1.3;
+    setPlot(showChart ? 0 : undefined);
   }
   function pick(id: string) {
+    if (id === seedId) return;
     Keyboard.dismiss();
     if (!selected) groupOffset.current = offset.current;
-    jump.current = 0; setSeedId(id);
+    jump.current = plotted?.stars.some((star) => star.id === id) ? undefined : 0;
+    setSeedId(id);
   }
   function goBack() {
+    if (editingName) { closeNameEditor(); return; }
     Keyboard.dismiss();
-    jump.current = selected ? groupOffset.current : directoryOffset.current;
+    jump.current = selectedStar ? undefined : selected ? groupOffset.current : directoryOffset.current;
     if (selected) setSeedId(undefined);
     else setGroupId(undefined);
   }
-  const screenTitle = selected ? toSeedSnippet(selected, 80) : group?.label ?? (topics ? '話題の星座' : 'つながりの星座');
-  const context = selected ? group?.label : group ? groupReason(group) : topics ? undefined : '保存した線でたどれるメモ';
+  function closeNameEditor() {
+    Keyboard.dismiss();
+    setEditingName(false);
+    requestAnimationFrame(() => focusControl(nameButton.current));
+  }
+  const screenTitle = detailOnly ? toSeedSnippet(detailOnly, 80) : group?.label ?? (topics ? '話題の星座' : 'つながりの星座');
+  const context = detailOnly ? group?.label : group ? groupReason(group) : topics ? undefined : '保存した線でたどれるメモ';
+  const count = group ? noteQuery ? `${group.seedIds.length}件のうち ${notes.length}件が一致` : `${group.seedIds.length}件のメモ` : '';
   const selectedBody = selected ? buildMatchExcerpt(selected, noteQuery || (group?.basis === 'word' ? group.label : '')) : undefined;
 
-  return <ScrollView ref={scroll} style={styles.root} contentContainerStyle={styles.content}
+  return <ScrollView ref={scroll} style={styles.root} contentContainerStyle={[styles.content, height < 620 && styles.compactContent]}
     keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets scrollEventThrottle={48}
     onScroll={({ nativeEvent }) => { offset.current = nativeEvent.contentOffset.y; }}>
     <View testID="studio-constellation-sky" style={styles.heading}>
@@ -186,32 +252,47 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
         {group ? <IconButton label={selected ? '星座のメモへ戻る' : '星座の全体へ戻る'} icon="chevron-back" focusRef={back}
           onPress={goBack} /> : <Ionicons aria-hidden name="sparkles-outline" size={21} color="#37576b" />}
         <View style={studioStyles.grow}>
-          {selected && <Text style={studioStyles.muted}>{context}</Text>}
+          {detailOnly && <Text style={studioStyles.muted}>{context}</Text>}
           <Text accessibilityRole="header" style={styles.headingTitle}>{screenTitle}</Text>
         </View>
-        {!selected && <IconButton label={fullScreen.label} icon={fullScreen.active ? 'contract-outline' : 'expand-outline'} focusRef={returnTo}
+        {!detailOnly && <IconButton label={fullScreen.label} icon={fullScreen.active ? 'contract-outline' : 'expand-outline'} focusRef={returnTo}
           onPress={fullScreen.onPress} />}
       </View>
-      {!selected && context && <Text style={studioStyles.muted}>{context}</Text>}
-      {group && !selected && <Text style={styles.count}>
-        {noteQuery ? `${group.seedIds.length}件のうち ${notes.length}件が一致` : `${group.seedIds.length}件のメモ`}
-      </Text>}
+      {!detailOnly && context && plot === undefined && <Text style={studioStyles.muted}>{context}</Text>}
+      {group && !detailOnly && <View style={styles.meta}>
+        <Text style={styles.count} accessibilityLabel={plotted ? `${context} ${count}` : undefined}>
+          {plotted ? `${groupBasis(group)}  ·  ${count}` : count}</Text>
+        {!!plotted?.lines.length && <View style={styles.lineKey}>
+          <View aria-hidden style={styles.solidLine} /><Text style={styles.legend}>保存した線</Text>
+        </View>}
+      </View>}
     </View>
+    {group?.linked && !detailOnly && onSaveName && (editingName
+      ? <ConstellationNameEditor key={group.id} group={group} onSave={onSaveName} onClose={closeNameEditor} />
+      : <View style={studioStyles.wrap}><StudioAction label={group.customName ? '星座の名前を変更' : '星座に名前を付ける'}
+        title={group.customName ? '名前を変更' : '名前を付ける'} icon="create-outline" focusRef={nameButton}
+        onPress={() => { setEditingName(true); scroll.current?.scrollTo({ y: 0, animated: false }); }} /></View>)}
     {!group && <>
       <StudioSegments value={lens} label="星座の集め方"
-        items={[{ id: 'topics', label: '話題', accessibilityLabel: '話題で集める' }, { id: 'links', label: '保存した線', accessibilityLabel: 'つながりで集める' }]}
+        items={[{ id: 'topics', label: '話題', accessibilityLabel: '話題で集める', preview: <StudioSkyPreview space={colors.space} /> },
+          { id: 'links', label: '保存した線', accessibilityLabel: 'つながりで集める',
+            preview: <StudioSkyPreview space={colors.space} links={[[0, 1], [1, 2]]} /> }]}
         onChange={(next) => { setLens(next); setGroupLimit(directoryPage); }} />
       <PlusInput accessibilityLabel="メモから星座を探す" placeholder="話題・メモから探す" value={query} returnKeyType="search"
         onChangeText={(value) => { setQuery(value); setGroupLimit(directoryPage); }} />
       <View style={styles.list}>
         {directoryMatches.slice(0, groupLimit).map(({ entry, hits }) => {
           const sample = studioGroupPreview(index, hits ?? entry.seedIds, hits ? undefined : entry.label);
+          const shown = (hits ?? entry.seedIds).slice(0, 4);
+          const joins = shown.flatMap((id, i) => shown.slice(i + 1).flatMap((peer, j) =>
+            index.adjacent.get(id)?.has(peer) ? [[i, i + j + 1] as const] : []));
           const current = entry.seedIds.includes(centerId);
           const label = !topics && !entry.linked ? 'つながりのないメモを見る' : `「${entry.label}」の星座を開く`;
           return <Pressable key={entry.id} accessibilityRole="button" accessibilityLabel={label}
             accessibilityHint={`${hits?.length ?? entry.seedIds.length}件。 ${groupBasis(entry)}。 ${sample}`} onPress={() => enter(entry, hits ? query : '')}
             style={({ pressed }) => [styles.topicRow, pressed && styles.pressed]}>
-            <Ionicons aria-hidden style={styles.topicMark} name={entry.linked ? 'git-branch-outline' : 'star-outline'} size={18} color="#37576b" />
+            <StudioSkyPreview large={width >= 320 && fontScale <= 1.3} count={shown.length} links={joins}
+              space={colors.space} ink={colors.focus} light={colors.light} />
             <View style={studioStyles.grow}>
               <Text numberOfLines={2} style={styles.rowTitle}>{entry.label}</Text>
               {!topics && current && <Text style={styles.topicBasis}>今の中心を含む</Text>}
@@ -225,22 +306,30 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
       {directoryMatches.length > groupLimit && <StudioAction label="さらに星座を表示" onPress={() => setGroupLimit(groupLimit + directoryPage)} />}
       {directoryMatches.length === 0 && <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>一致する星座はありません。</Text>}
     </>}
-    {group && !selected && <>
+    {group && !detailOnly && <>
       <View style={studioStyles.row}>
-        <StudioAction label={plot === undefined ? '星の図を見る' : 'メモで読む'} icon={plot === undefined ? 'sparkles-outline' : 'list-outline'} plain
-          onPress={() => setPlot(plot === undefined ? 0 : undefined)} />
+        <StudioSegments label="星座の見方" compact value={plot === undefined ? 'notes' : 'figure'} items={[
+          { id: 'figure', label: '星図', accessibilityLabel: '星の図を見る', preview: <StudioSkyPreview space={colors.space} /> },
+          { id: 'notes', label: 'メモ', accessibilityLabel: 'メモで読む', preview: <StudioMapPreview mode="list" /> },
+        ]} onChange={(next) => {
+          if ((next === 'figure') === (plot !== undefined)) return;
+          setSeedId(undefined); setPlot(next === 'figure' ? 0 : undefined);
+        }} />
         <IconButton label={filterOpen ? '星座の検索を閉じる' : 'この星座のメモを探す'} icon={filterOpen ? 'close' : 'search-outline'}
-          onPress={() => { setFilterOpen(!filterOpen); if (filterOpen) { setFilter(''); setPlot(plot === undefined ? undefined : 0); } }} />
+          onPress={() => {
+            setFilterOpen(!filterOpen);
+            if (filterOpen) { setSeedId(undefined); setFilter(''); setPlot(plot === undefined ? undefined : 0); }
+          }} />
       </View>
       {filterOpen && <PlusInput accessibilityLabel="この星座のメモを検索" placeholder="題名・本文から探す" value={filter} returnKeyType="search"
-        onChangeText={(value) => { setFilter(value); setNoteLimit(notePage); setPlot(plot === undefined ? undefined : 0); }} />}
+        onChangeText={(value) => { setSeedId(undefined); setFilter(value); setNoteLimit(notePage); setPlot(plot === undefined ? undefined : 0); }} />}
       {plotted && plotIndex !== undefined && notes.length > 0 ? <>
-        <StarDiagram figure={plotted} colors={colors} index={index} onPick={pick} />
-        <Text style={studioStyles.muted}>星を選ぶとメモが開きます。線は保存したつながりです。</Text>
+        <StarDiagram figure={plotted} colors={colors} index={index} selected={selected ? selected.id : undefined} onPick={pick} />
         {notes.length > diagramPage && <View style={styles.pageNav}>
-          <IconButton label="前の星を表示" icon="chevron-back" disabled={plotIndex === 0} onPress={() => setPlot(plotIndex - 1)} />
+          <IconButton label="前の星を表示" icon="chevron-back" disabled={plotIndex === 0} onPress={() => { setSeedId(undefined); setPlot(plotIndex - 1); }} />
           <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>{plotIndex * diagramPage + 1}〜{plotIndex * diagramPage + plotted.stars.length}件目</Text>
-          <IconButton label="次の星を表示" icon="chevron-forward" disabled={(plotIndex + 1) * diagramPage >= notes.length} onPress={() => setPlot(plotIndex + 1)} />
+          <IconButton label="次の星を表示" icon="chevron-forward" disabled={(plotIndex + 1) * diagramPage >= notes.length}
+            onPress={() => { setSeedId(undefined); setPlot(plotIndex + 1); }} />
         </View>}
       </> : <View style={styles.list}>
         {notes.slice(0, noteLimit).map((note) => {
@@ -253,7 +342,15 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
       {notes.length === 0 && <Text accessibilityLiveRegion="polite" style={studioStyles.muted}>一致するメモはありません。</Text>}
     </>}
     {selected && <View testID="studio-constellation-selection" style={styles.noteDetail}>
-      <Text style={styles.noteBody} selectable>{selectedBody?.field === 'body' ? selectedBody.text : toSeedSnippet({ body: selected.body }, 240)}</Text>
+      <View style={[styles.peek, selectedStar && styles.starPeek, selectedStar && { borderColor: colors.rule }]}>
+        {selectedStar && <View style={studioStyles.row}>
+          <View aria-hidden style={[styles.peekStar, { backgroundColor: colors.rule }]}><Ionicons name="star" color={colors.focus} size={14} /></View>
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[styles.rowTitle, studioStyles.grow]}>{toSeedSnippet(selected, 80)}</Text>
+        </View>}
+        <Text style={[styles.noteBody, selectedStar && styles.peekBody]} selectable numberOfLines={selectedStar ? 3 : undefined}>
+          {selectedBody?.field === 'body' ? selectedBody.text : toSeedSnippet({ body: selected.body }, selectedStar ? 125 : 240)}
+        </Text>
+      </View>
       <View style={studioStyles.wrap}>
         <StudioAction label="星のメモの原文を開く" title="原文を読む" icon="document-text-outline" primary focusRef={original}
           onPress={() => onRead(selected.id, () => focusControl(original.current), '星座に戻る')} />
@@ -271,25 +368,34 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
 const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0 },
   content: { gap: 9, paddingBottom: 12 },
+  compactContent: { gap: 7 },
   heading: { paddingHorizontal: 5, gap: 3 },
   headingTitle: { fontFamily: theme.fonts.serif, color: studioColors.text, fontSize: 21, lineHeight: 28, fontWeight: '700' },
   list: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: studioColors.rule },
-  topicRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, paddingVertical: 10, paddingHorizontal: 5, minHeight: 58,
+  topicRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, paddingHorizontal: 5, minHeight: 58,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   rowTitle: { color: studioColors.text, fontWeight: '700', fontSize: 16, lineHeight: 22 },
   topicBasis: { color: '#3d5968', fontWeight: '600', fontSize: 12, lineHeight: 18 },
   excerpt: { color: studioColors.muted, fontSize: 13, lineHeight: 19 },
   count: { color: '#3d5968', fontSize: 13, lineHeight: 22, fontWeight: '700' },
   pressed: { backgroundColor: studioColors.soft },
-  topicMark: { marginTop: 2 },
   starMark: { width: 25, height: 25, alignItems: 'center', justifyContent: 'center' },
   noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, minHeight: 53, padding: 9,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   noteDetail: { gap: 12, paddingTop: 4 },
-  noteBody: { color: studioColors.text, backgroundColor: studioColors.surface, padding: 13, borderRadius: 12, fontSize: 16, lineHeight: 25 },
+  peek: { backgroundColor: studioColors.surface, padding: 12, borderRadius: 12, gap: 6 },
+  starPeek: { borderLeftWidth: 3, paddingVertical: 9, gap: 4 },
+  peekStar: { width: 27, height: 27, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  noteBody: { color: studioColors.text, fontSize: 16, lineHeight: 25 },
+  peekBody: { fontSize: 15, lineHeight: 22 },
   relatedTitle: { color: studioColors.text, fontSize: 15, fontWeight: '700', lineHeight: 21 },
   figure: { position: 'relative', borderRadius: 13 },
-  starTarget: { position: 'absolute', width: '43%', borderRadius: 10, borderWidth: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 5, gap: 2 },
-  starTitle: { fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'center' },
+  starTarget: { position: 'absolute', width: '43%', alignItems: 'center', paddingHorizontal: 3 },
+  beacon: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  starTitle: { fontSize: 13, lineHeight: 17, fontWeight: '700', textAlign: 'center', borderRadius: 5, paddingHorizontal: 6 },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 8 },
+  lineKey: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  legend: { color: studioColors.muted, fontSize: 11, lineHeight: 17 },
+  solidLine: { height: 2, width: 16, backgroundColor: '#456777' },
   pageNav: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
 });

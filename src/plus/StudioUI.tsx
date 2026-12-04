@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps, ReactNode, Ref } from 'react';
+import type { ComponentProps, ReactElement, ReactNode, Ref } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { theme } from '../styles/theme';
 import { buttonSelectionProps } from './PlusUI';
@@ -63,14 +63,15 @@ export function StudioRow({ title, detail, icon, onPress, label = title, disable
 }
 
 export function StudioSegments<T extends string>({ items, value, onChange, label, compact, disabled }: {
-  items: readonly { id: T; label: string; accessibilityLabel?: string; accessibilityHint?: string; icon?: StudioIcon }[];
+  items: readonly { id: T; label: string; accessibilityLabel?: string; accessibilityHint?: string; icon?: StudioIcon; preview?: ReactElement }[];
   value: T; onChange: (id: T) => void; label: string; compact?: boolean; disabled?: boolean;
 }) {
   return <View accessibilityLabel={label} style={[studioStyles.segments, compact && studioStyles.grow]}>
     {items.map((item) => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.accessibilityLabel ?? item.label}
       accessibilityHint={item.accessibilityHint} {...buttonSelectionProps(value === item.id, disabled)} disabled={disabled}
-      onPress={() => onChange(item.id)} style={({ pressed }) => [studioStyles.segment, value === item.id && studioStyles.onSegment, (pressed || disabled) && studioStyles.quiet]}>
-      {item.icon && !compact && <Ionicons aria-hidden name={item.icon} size={15} color={value === item.id ? studioColors.green : studioColors.muted} />}
+      onPress={() => onChange(item.id)} style={({ pressed }) => [studioStyles.segment, item.preview && studioStyles.previewSegment,
+        value === item.id && studioStyles.onSegment, (pressed || disabled) && studioStyles.quiet]}>
+      {item.preview ?? (item.icon && !compact && <Ionicons aria-hidden name={item.icon} size={15} color={value === item.id ? studioColors.green : studioColors.muted} />)}
       <Text style={[studioStyles.segmentText, value === item.id && studioStyles.onSegmentText]}>{item.label}</Text>
     </Pressable>)}
   </View>;
@@ -108,6 +109,7 @@ export const studioStyles = StyleSheet.create({
   segments: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: studioColors.rule },
   segment: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center',
     paddingHorizontal: 4, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  previewSegment: { paddingVertical: 4, gap: 5 },
   onSegment: { borderBottomColor: studioColors.green },
   segmentText: { color: studioColors.muted, fontSize: 13, lineHeight: 18, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   onSegmentText: { color: studioColors.green, fontWeight: '700' },

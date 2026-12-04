@@ -2,7 +2,9 @@ import type { PlusCommand } from '../../data/gardenV3Writer';
 import { toSeedSnippet } from '../../utils/seedText';
 import { getLocalDateKey } from '../../utils/seedUtils';
 import type { Seed } from '../types';
-import type { GardenStoreV3, StudioPlacement, StudioPreferences } from './contracts';
+import { studioConstellationNameLimit, type GardenStoreV3, type StudioConstellationName, type StudioPlacement, type StudioPreferences } from './contracts';
+import { indexMap } from './map';
+import { constellationGroups } from './studioGraph';
 
 export const initialStudioPreferences: StudioPreferences = { layout: 'radial', palette: 'paper' };
 
@@ -29,6 +31,24 @@ export function saveStudioArrangement(centerId: string, placements: StudioPlacem
     if (JSON.stringify(next) === JSON.stringify(existing)) return store;
     const others = arrangements.filter((item) => item.centerId !== centerId);
     return { ...store, studioArrangements: next.length ? [...others, { centerId, placements: next }] : others };
+  } };
+}
+
+export function saveStudioConstellationName(seedId: string, name: string, expected: StudioConstellationName | undefined, id: string): PlusCommand {
+  return { id, apply: (store) => {
+    const title = name.trim();
+    if (!title || title.length > studioConstellationNameLimit) return { rejected: `星座の名前は${studioConstellationNameLimit}文字まで入力できます。` };
+    const names = store.studioConstellationNames ?? [];
+    const index = indexMap(store.seeds, store.connections);
+    const group = constellationGroups(index, names).find((entry) => entry.linked && entry.seedIds.includes(seedId));
+    if (!group) return { rejected: '星座のつながりが変わりました。星座を開き直してください。' };
+    const current = group.customName;
+    if (title === current?.name) return store;
+    if (current?.anchorSeedId !== expected?.anchorSeedId || current?.name !== expected?.name) {
+      return { rejected: '星座の名前が更新されました。星座を開き直してください。' };
+    }
+    const anchorSeedId = current?.anchorSeedId ?? seedId;
+    return { ...store, studioConstellationNames: [...names.filter((entry) => entry.anchorSeedId !== anchorSeedId), { anchorSeedId, name: title }] };
   } };
 }
 

@@ -62,9 +62,9 @@ function useEntitlementClock(evidence?: VerifiedEntitlement) {
 /** 戻る操作（Escapeや端末の戻る）を、閉じるボタンと同じ確認に通す。 */
 type CloseRequestRef = React.MutableRefObject<(() => void) | undefined>;
 
-type ReviewOptions = { mapPattern?: PlusMapPattern; onMapPattern?: (id: PlusMapPattern) => void };
+type ReviewOptions = { mapPattern?: PlusMapPattern; onMapPattern?: (id: PlusMapPattern) => void; reviewView?: 'library' | 'paper' };
 
-function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
+function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft, startInMindMap, mapPattern, onMapPattern, reviewView }: ReviewOptions & {
   writer: GardenV3Writer; onClose?: () => void; requestCloseRef?: CloseRequestRef; sample?: PlusGuideDestination; initialCraft?: CraftStart; startInMindMap?: boolean;
 }) {
   const comparison = Boolean(onClose);
@@ -122,12 +122,17 @@ function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft,
   const [ai, setAi] = React.useState<{ seedId: string; scope: string[]; origin: MapReturnContext }>();
   const [origin, setOrigin] = React.useState<MapReturnContext>();
   const [atelier, setAtelier] = React.useState<string>();
-  const [craft, setCraft] = React.useState<CraftStart | undefined>(() => sample === 'atelier' && enabled.atelier ? initialCraft : undefined);
+  const [craft, setCraft] = React.useState<CraftStart | undefined>(() => sample === 'atelier' && enabled.atelier && reviewView !== 'library' ? initialCraft : undefined);
   const [materialIds, setMaterialIds] = React.useState<string[]>([]);
   const [materialsOpen, setMaterialsOpen] = React.useState(false);
-  const [atelierList, setAtelierList] = React.useState(false);
-  const [collection, setCollection] = React.useState<{ source?: AtelierRevision; startWithAssembly?: boolean; backLabel?: string; workId?: string } | undefined>(() =>
-    sample === 'works' && enabled.collection ? { workId: reviewWorkId } : undefined);
+  const [atelierList, setAtelierList] = React.useState(() => sample === 'atelier' && enabled.atelier && reviewView === 'library');
+  const [collection, setCollection] = React.useState<{
+    source?: AtelierRevision; startWithAssembly?: boolean; paperExample?: boolean; backLabel?: string; workId?: string;
+  } | undefined>(() => {
+    if (sample !== 'works' || !enabled.collection) return undefined;
+    const source = reviewView === 'paper' ? store.atelierRevisions[0] : undefined;
+    return source ? { source, startWithAssembly: true, paperExample: true } : { workId: reviewWorkId };
+  });
   const atelierReturn = React.useRef<typeof collection>(undefined);
   const [purchase, setPurchase] = React.useState(false);
   const [data, setData] = React.useState(false);
@@ -324,7 +329,7 @@ function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft,
         if (atelierReturn.current) setCollection(atelierReturn.current);
         atelierReturn.current = undefined; setAtelierList(false); setNotice('');
       }}
-      onNew={() => void openAtelier()} onCraft={() => setCraft({ seedIds: [] })} onResume={setAtelier} />}
+      onNew={() => void openAtelier()} onCraft={() => setCraft(sample === 'atelier' && initialCraft ? initialCraft : { seedIds: [] })} onResume={setAtelier} />}
     {atelier && <View style={[plusStyles.full, (collection || craft) && { display: 'none' }]}><PlusAtelierScreen writer={writer} projectId={atelier} advanced={enabled.atelier && rights.atelierAdvanced} comparison={comparison}
       canUseAdvanced={canUseAtelier} canUseAI={() => canDrawAI('draft')} onCraft={setCraft} onBack={() => setAtelier(undefined)}
       onCreateWork={enabled.collection && rights.composeWork ? (source) => { if (canCompose()) setCollection({ source }); } : undefined}
@@ -340,7 +345,8 @@ function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft,
       onDraft={(id) => { setCraft(undefined); closeMaterials(false); setAtelier(id); }}
       onWork={(id, source) => { setCraft(undefined); closeMaterials(false); setAtelier(id); setCollection({ source, startWithAssembly: true }); }} />}
     {collection && <PlusCollectionScreen writer={writer} composerDrafts={composerDrafts} source={collection.source} initialWorkId={collection.workId} canCompose={enabled.collection && rights.composeWork}
-      startWithAssembly={collection.startWithAssembly} comparison={comparison} backLabel={collection.backLabel} onStartDraft={enabled.atelier && rights.atelierAdvanced ? () => {
+      startWithAssembly={collection.startWithAssembly} paperExample={collection.paperExample}
+      comparison={comparison} backLabel={collection.backLabel} onStartDraft={enabled.atelier && rights.atelierAdvanced ? () => {
         atelierReturn.current = collection; setCollection(undefined); setAtelierList(true);
       } : undefined}
       canComposeNow={canCompose} onBack={() => setCollection(undefined)} />}
@@ -359,7 +365,7 @@ function PreviewGarden({ writer, onClose, requestCloseRef, sample, initialCraft,
   </View></ReasonDrafts.Provider>;
 }
 
-export function PlusPreview({ onClose, requestCloseRef, sample, startInMindMap, mapPattern, onMapPattern }: ReviewOptions & {
+export function PlusPreview({ onClose, requestCloseRef, sample, startInMindMap, mapPattern, onMapPattern, reviewView }: ReviewOptions & {
   onClose?: () => void; requestCloseRef?: CloseRequestRef; sample?: PlusGuideDestination; startInMindMap?: boolean;
 } = {}) {
   const [example] = React.useState(() => sample ? createPlusReviewWriter(sample, mapPattern) : undefined);
@@ -410,7 +416,7 @@ export function PlusPreview({ onClose, requestCloseRef, sample, startInMindMap, 
       ) : !onClose && <Text style={plusStyles.meta}>Kizashi Plus 開発プレビュー · 例のデータ</Text>}
       {tabOnly && writer && <Text style={plusStyles.meta}>例の庭はこのタブを開いている間だけ使えます。</Text>}
     </View>}
-    {writer ? <PreviewGarden writer={writer} onClose={onClose} requestCloseRef={requestCloseRef} sample={sample} initialCraft={example?.craft}
+    {writer ? <PreviewGarden writer={writer} onClose={onClose} requestCloseRef={requestCloseRef} sample={sample} initialCraft={example?.craft} reviewView={reviewView}
       startInMindMap={startInMindMap} mapPattern={mapPattern} onMapPattern={onMapPattern} /> : <View style={plusStyles.page}>
       {failure ? <><Text accessibilityRole="alert" style={plusStyles.alert}>{failure === 'busy'
         ? '別のタブで例の庭が開いています。そのタブを閉じてから、ここで読み込めます。'

@@ -193,7 +193,7 @@ Plusの主役は、目で理解できる地図の品質と、見えていなか�
 
 | 確認した操作 | きざしでの使い方 |
 |---|---|
-| XmindとMiroは、枝を折りたたむと隠れた件数を表示し、その数から開き直せる。[Xmind](https://xmind.com/user-guide/fold-unfold-subtopic-new) · [Miro](https://help.miro.com/hc/en-us/articles/360017730753-Mind-map) | メモを選んだとき、その先に中心から2つ先のメモがあれば「枝 +N」を操作欄に出す。枝の入口と、その先までの線を図で強調する。 |
+| XmindとMiroは、枝を折りたたむと隠れた件数を表示し、その数から開き直せる。[Xmind](https://xmind.com/user-guide/fold-unfold-subtopic-new) · [Miro](https://help.miro.com/hc/en-us/articles/360017730753-Mind-map) | 選んだメモに、まだたどっていない続きがあれば「枝 +N」を操作欄に出す。同じ操作でさらに奥へ進める。「経路」から中心と経由したメモ、線ごとの理由を確認できる。 |
 | MindNodeは他の枝を薄くして図の文脈を残す。SimpleMindは対象の枝に絞れ、横断リンクを含める選択肢がある。[MindNode](https://www.mindnode.com/support/guides/focus-mode) · [SimpleMind](https://simplemind.eu/faq/autofocus/) | 元の中心と周囲のカードを残す。複数の道があるメモも、選んだ枝からの直結を使って表示する。「枝をたたむ」で元の倍率と位置に戻る。 |
 | MindNodeとMindMeisterは、図と開閉できるアウトラインを用意している。[MindNode](https://www.mindnode.com/support/guides/outlining) · [MindMeister](https://support.mindmeister.com/hc/en-us/articles/360017500140-View-and-Edit-Your-Mind-Map-as-a-Bulleted-Outline) | 全体図の「一覧」では、枝を開くと、その先のメモをたどる順に並べる。検索欄に入力すれば、閉じている枝や別のまとまりのメモも探せる。 |
 

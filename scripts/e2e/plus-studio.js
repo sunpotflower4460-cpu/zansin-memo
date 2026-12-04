@@ -61,13 +61,22 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
     await button('2つ先まで見る').click();
     const photo = canvas.getByRole('button', { name: '写真を一枚選ぶ', exact: true });
     await photo.click();
-    await page.getByTestId('studio-map-selection').getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    const trail = page.getByTestId('studio-map-trail');
+    await trail.getByText('散歩の記録', { exact: true }).waitFor();
+    await trail.getByText('雨の日の音', { exact: true }).waitFor();
+    await trail.getByText('写真を一枚選ぶ', { exact: true }).waitFor();
     assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
     await shot('11-two-hops');
     await button('つながりの経路を開く').click();
     await heading('つながりの経路').waitFor();
     await page.getByText('思い出を呼び戻す手がかり', { exact: true }).filter({ visible: true }).waitFor();
     await page.getByText('同じ散歩を音と写真で記録した', { exact: true }).filter({ visible: true }).waitFor();
+    const forkCards = page.getByTestId('studio-route-fork-note');
+    const previewCount = await forkCards.count();
+    await button(/^「散歩の記録」のほかの枝 \d+件を表示$/).press('Space');
+    assert.ok(await forkCards.count() > previewCount);
+    await button('「散歩の記録」のほかの枝をたたむ').press('Space');
+    assert.equal(await forkCards.count(), previewCount);
     await shot('16-path');
     await button('地図で「雨の日の音」を選ぶ').click();
     await heading('雨の日の音').waitFor();
@@ -193,12 +202,23 @@ const screenshotDir = process.env.STUDIO_SCREENSHOTS;
       await button('五分だけ書くの候補を確認').press('Enter');
     }
     await heading('五分だけ書く').waitFor();
+    const choices = page.getByTestId('studio-insight-choices');
+    const fiveMinutes = choices.getByRole('button', { name: '五分だけ書くの候補を選ぶ', exact: true });
+    assert.equal(await fiveMinutes.getAttribute('aria-pressed'), 'true');
+    await choices.getByRole('button', { name: /^.+の候補を選ぶ$/ }).filter({ hasNotText: '五分だけ書く' }).first().click();
+    assert.equal(await fiveMinutes.getAttribute('aria-pressed'), 'false');
+    await fiveMinutes.press('Space');
+    await heading('五分だけ書く').waitFor();
     const candidate = page.getByTestId('studio-insight-card');
     const pair = candidate.getByTestId('studio-insight-pair');
     assert.ok((await pair.getByTestId('studio-insight-term').allTextContents()).includes('一言'));
     assert.equal(await pair.getByTestId('studio-insight-excerpt').nth(1).textContent(), '「就寝前に今日の出来事を一言だけ書いてみた。」');
     await shot('04-insights');
     await page.setViewportSize({ width: 320, height: 568 });
+    for (const choice of await choices.getByRole('button').all()) {
+      const control = await choice.boundingBox();
+      assert.ok(control && control.width >= 44 && control.height >= 44 && control.x >= 0 && control.x + control.width <= 320);
+    }
     const [left, right] = await Promise.all((await pair.getByTestId('studio-insight-note').all()).map((item) => item.boundingBox()));
     assert.ok(left && right && Math.abs(left.y - right.y) < 1 && left.x + left.width <= right.x && right.x + right.width <= 320);
     for (const name of ['起点の原文を開く', '原文を開く', 'つながりを保存', 'この2枚でアイデアをつくる']) {
@@ -325,7 +345,9 @@ async function checkDenseSmallMap(browser) {
     const { seeds, connections } = buildPlusExample(64);
     const longNote = seeds.find(({ id }) => id === 'example-46');
     longNote.body = `${'川沿いの道で気づいたこと。'.repeat(15)}遠くの灯りを見つけた。`;
-    await page.addInitScript(({ key, example }) => localStorage.setItem(key, JSON.stringify(example)), {
+    await page.addInitScript(({ key, example }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(example));
+    }, {
       key: storeKey, example: { ...emptyStoreV3(), seeds, connections },
     });
     await page.goto(url);
@@ -333,16 +355,19 @@ async function checkDenseSmallMap(browser) {
     await page.getByRole('switch', { name: 'Plus を試す' }).tap();
     const center = canvas.getByTestId('studio-map-node-example-0');
     const second = canvas.getByTestId('studio-map-node-example-2');
+    const rain = canvas.getByTestId('studio-map-node-example-1');
+    const rainContinuation = rain.getByTestId('studio-map-continuation-mark');
     await center.getByText('中心', { exact: true }).waitFor();
     const near = await center.boundingBox();
     assert.equal(await second.count(), 0);
+    await rainContinuation.waitFor();
     await button('地図を縮小').tap();
     await canvas.getByText('広い範囲', { exact: true }).waitFor();
     await second.waitFor();
+    assert.equal(await rainContinuation.count(), 0);
     assert.ok((await center.boundingBox()).width < near.width);
     assert.ok((await second.boundingBox()).height >= 44);
     const wideWidth = (await center.boundingBox()).width;
-    const rain = canvas.getByTestId('studio-map-node-example-1');
     await rain.tap();
     const openBranch = button('「雨の日の音」の枝を開く。1件');
     assert.ok((await openBranch.boundingBox()).height >= 44);
@@ -350,7 +375,7 @@ async function checkDenseSmallMap(browser) {
     const foldBranch = button('開いている枝をたたむ');
     await foldBranch.waitFor();
     await second.tap();
-    await dock.getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    await dock.getByTestId('studio-map-trail').getByText('雨の日の音', { exact: true }).waitFor();
     assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
     assert.equal(await canvas.getByRole('button', { name: /続き.*件を探す/ }).count(), 0);
     await foldBranch.tap();
@@ -365,6 +390,18 @@ async function checkDenseSmallMap(browser) {
     assert.ok(Math.abs((await center.boundingBox()).width - near.width) < 2);
     await button('直接のつながりに戻す').tap();
 
+    const allNotes = canvas.getByText('全60件', { exact: true });
+    await button('地図を縮小').tap();
+    await button('地図を縮小').tap();
+    await allNotes.waitFor();
+    assert.ok(await button('地図を縮小').isDisabled());
+    assert.equal(await canvas.getByTestId(/^studio-map-node-/).count(), 60);
+    assert.equal(await canvas.getByTestId('studio-map-folded-branch').count(), 0);
+    const last = canvas.getByTestId('studio-map-node-example-63');
+    await last.tap();
+    assert.equal(await last.getAttribute('aria-pressed'), 'true');
+    await button('地図を画面に合わせる').tap();
+
     const frame = await canvas.boundingBox();
     const touch = await page.context().newCDPSession(page);
     const touchPoints = (radius) => [-1, 1].map((side, id) => ({ id,
@@ -375,18 +412,17 @@ async function checkDenseSmallMap(browser) {
       for (const radius of moves) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints(radius) });
       await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
-    const wide = canvas.getByText('広い範囲', { exact: true });
     await pinch([96, 90, 80, 68, 58, 46]);
-    await wide.waitFor();
+    await allNotes.waitFor();
     await pinch([30, 38, 47, 59, 72, 87, 100]);
-    await wide.waitFor({ state: 'hidden' });
+    await allNotes.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => visualViewport.scale), 1);
     await button('地図を画面に合わせる').tap();
     await touch.detach();
 
     await button('2つ先まで見る').tap();
     await canvas.getByTestId('studio-map-node-example-2').tap();
-    await dock.getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    await dock.getByTestId('studio-map-trail').getByText('雨の日の音', { exact: true }).waitFor();
     const main = await canvas.boundingBox();
     const actions = await dock.boundingBox();
     assert.ok(main && actions && main.y + main.height <= actions.y && actions.y + actions.height <= 568);
@@ -395,6 +431,15 @@ async function checkDenseSmallMap(browser) {
       assert.ok(box && box.width >= 44 && box.height >= 44, 'each dock action has a 44px touch target');
     }
     if (screenshotDir) await page.screenshot({ path: path.join(screenshotDir, '14-small-dense.png'), animations: 'disabled' });
+
+    await button('つながりの経路を開く').tap();
+    await button(/^「散歩の記録」のほかの枝 \d+件を表示$/).press('Space');
+    const pagedForks = page.getByTestId('studio-route-fork-note');
+    const firstPageCount = await pagedForks.count();
+    await button('「散歩の記録」の残りの枝をさらに表示').press('Space');
+    assert.ok(await pagedForks.count() > firstPageCount);
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'studio-route-fork-note');
+    await button('地図の操作画面を閉じる').tap();
 
     await button('地図を拡大').tap();
     const folded = canvas.getByTestId('studio-map-folded-branch');
@@ -471,7 +516,7 @@ async function checkDenseSmallMap(browser) {
     await page.getByLabel('つなぐ理由').fill(reason);
     await button('つながりを保存').tap();
     await dock.getByRole('heading', { name: '光の色', exact: true }).waitFor();
-    await dock.getByText('「雨の日の音」を経由', { exact: true }).waitFor();
+    await dock.getByTestId('studio-map-trail').getByText('雨の日の音', { exact: true }).waitFor();
     await canvas.getByTestId('studio-map-node-example-0').getByText('中心', { exact: true }).waitFor();
     assert.equal(await canvas.getByTestId('studio-map-active-connection').count(), 2);
     const saved = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), storeKey);
@@ -479,6 +524,23 @@ async function checkDenseSmallMap(browser) {
     assert.equal(saved.connections.length, connections.length + 1);
     assert.deepEqual([added.aSeedId, added.bSeedId, added.note], ['example-1', 'example-6', reason]);
     assert.ok(!saved.connections.some(({ aSeedId, bSeedId }) => aSeedId === 'example-0' && bSeedId === 'example-6'));
+    await button('つながりの星座を開く').tap();
+    await page.getByRole('heading', { name: '散歩の記録', exact: true }).waitFor();
+    await button('星座に名前を付ける').tap();
+    await page.getByLabel('星座の名前', { exact: true }).fill('雨上がりの散歩');
+    await button('星座の名前を保存').tap();
+    await page.getByRole('heading', { name: '雨上がりの散歩', exact: true }).waitFor();
+    await button('星座の名前を変更').tap();
+    await page.getByLabel('星座の名前', { exact: true }).fill('雨上がりの光');
+    await button('星座の名前を保存').tap();
+    await page.getByRole('heading', { name: '雨上がりの光', exact: true }).waitFor();
+    await page.reload();
+    await button('無料と Plus を比較').tap();
+    const plus = page.getByRole('switch', { name: 'Plus を試す' });
+    if (!await plus.isChecked()) await plus.tap();
+    await button('つながりで集める').tap();
+    await button('「雨上がりの光」の星座を開く').tap();
+    await page.getByRole('heading', { name: '雨上がりの光', exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

@@ -33,8 +33,10 @@ function BranchNode({ group, index, atlas, note, onOpen }: { group: AtlasGroup; 
   const tone = tones[group.kind];
   const route = atlas && group.furthestId ? studioRoute(atlas, group.furthestId) : [];
   const noteTitle = (id: string) => toSeedSnippet(index.byId.get(id)!, 17);
-  const path = route.length > 4 ? [noteTitle(route[2]), '…', noteTitle(route.at(-1)!)] : route.slice(2).map(noteTitle);
-  const preview = path.length ? path.join(' → ') : studioGroupPreview(index, group.seedIds, group.title);
+  const longer = route.length > 4;
+  const stops = (longer ? [route[2], route.at(-1)!] : route.slice(2)).map(noteTitle);
+  const sample = stops.length ? undefined : studioGroupPreview(index, group.seedIds, group.title);
+  const preview = stops.length ? stops.join(longer ? '、途中を挟んで、' : '、') : sample;
   return <Pressable ref={control} accessibilityRole="button" accessibilityLabel={note ? `「${group.title}」を地図に表示` : `「${group.title}」のまとまりを開く`}
     accessibilityHint={note ? undefined : [`${group.seedIds.length}件`, tone.detail, preview].filter(Boolean).join('。')}
     onPress={() => onOpen(group, () => focusControl(control.current))}
@@ -46,13 +48,28 @@ function BranchNode({ group, index, atlas, note, onOpen }: { group: AtlasGroup; 
       <Ionicons name="chevron-forward" size={13} color={tone.ink} />
     </View>
     <Text numberOfLines={2} style={styles.branchTitle}>{group.title}</Text>
-    {!!preview && <Text numberOfLines={2} style={styles.branchPreview}>{preview}</Text>}
+    {stops.length === 1 && <View aria-hidden style={styles.firstStop} testID="studio-atlas-branch-preview">
+      <View style={[styles.stop, { borderColor: tone.ink }]} />
+      <Text numberOfLines={1} style={[styles.branchPreview, studioStyles.grow]}>{stops[0]}</Text>
+    </View>}
+    {stops.length === 2 && <View aria-hidden testID="studio-atlas-branch-preview">
+      <View style={styles.trace}>
+        <View style={[styles.stop, { borderColor: tone.ink }]} />
+        <View style={[styles.trackLine, longer && styles.longTrack, { borderColor: tone.ink }]} />
+        <View style={[styles.stop, { borderColor: tone.ink }]} />
+      </View>
+      <View style={styles.trace}>
+        <Text numberOfLines={2} style={[styles.branchPreview, studioStyles.grow]}>{stops[0]}</Text>
+        <Text numberOfLines={2} style={[styles.branchPreview, studioStyles.grow, styles.lastStop]}>{stops[1]}</Text>
+      </View>
+    </View>}
+    {!!sample && <Text numberOfLines={2} style={styles.branchPreview}>{sample}</Text>}
   </Pressable>;
 }
 
-export function StudioAtlasMindMap({ index, centerId, atlas, groups, limit, notes = false, count, countLabel = '中心からたどれるメモ', onOpen, onSearch }: {
+export function StudioAtlasMindMap({ index, centerId, atlas, groups, limit, notes = false, count, countLabel = '中心からたどれるメモ', originLabel = '中心のメモ', onOpen, onSearch }: {
   index: MapIndex; centerId: string; atlas?: Atlas; groups: readonly AtlasGroup[]; limit: number; notes?: boolean;
-  count: number; countLabel?: string; onOpen: OpenGroup; onSearch: (onReturn: () => void) => void;
+  count: number; countLabel?: string; originLabel?: string; onOpen: OpenGroup; onSearch: (onReturn: () => void) => void;
 }) {
   const { width, fontScale } = useWindowDimensions();
   const search = React.useRef<View>(null);
@@ -74,7 +91,7 @@ export function StudioAtlasMindMap({ index, centerId, atlas, groups, limit, note
       <View testID="studio-atlas-origin" style={[styles.origin, !paired && !single && entries.length > 0 && styles.wideOrigin]}>
         <View style={styles.originBadge}>
           <Ionicons name="locate-outline" size={15} color="#d9e6d9" aria-hidden />
-          <Text style={styles.originLabel}>中心のメモ</Text>
+          <Text style={styles.originLabel}>{originLabel}</Text>
         </View>
         <Text accessibilityRole="header" numberOfLines={2} style={styles.originTitle}>{toSeedSnippet(index.byId.get(centerId)!, 64)}</Text>
       </View>
@@ -139,5 +156,11 @@ const styles = StyleSheet.create({
   branchCount: { flexShrink: 1, fontSize: 12, lineHeight: 17, fontWeight: '700', textAlign: 'right' },
   branchTitle: { color: studioColors.text, fontSize: 15, lineHeight: 21, fontWeight: '700' },
   branchPreview: { color: studioColors.muted, fontSize: 12, lineHeight: 17 },
+  firstStop: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  trace: { flexDirection: 'row', alignItems: 'flex-start', gap: 3 },
+  trackLine: { flex: 1, alignSelf: 'center', borderTopWidth: 1 },
+  longTrack: { borderStyle: 'dashed' },
+  stop: { width: 6, height: 6, borderRadius: 3, borderWidth: 1 },
+  lastStop: { textAlign: 'right' },
   empty: { color: studioColors.muted, textAlign: 'center', fontSize: 13, lineHeight: 19, marginHorizontal: 10, marginTop: 10 },
 });

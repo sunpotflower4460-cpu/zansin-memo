@@ -11,14 +11,15 @@ import { atlasOverviewBatch, StudioAtlasOverview } from './StudioAtlasOverview';
 import { StudioAtlasOutline } from './StudioAtlasOutline';
 import { StudioMaterialAction, type StudioMaterials } from './StudioMaterials';
 import { StudioNoteList } from './StudioNoteList';
+import { StudioMapPreview } from './StudioPreviews';
 import { StudioAction, StudioSegments, studioColors, studioStyles } from './StudioUI';
 
 const batch = 6;
 export type StudioAtlasView = 'overview' | 'branches' | 'list';
 const views = [
-  { id: 'overview', label: '一望', icon: 'map-outline' },
-  { id: 'branches', label: '枝をたどる', icon: 'git-branch-outline' },
-  { id: 'list', label: '一覧', icon: 'list-outline' },
+  { id: 'overview', label: '一望', preview: <StudioMapPreview mode="overview" /> },
+  { id: 'branches', label: '枝', accessibilityLabel: '枝をたどる', preview: <StudioMapPreview mode="branch" /> },
+  { id: 'list', label: '一覧', preview: <StudioMapPreview mode="list" /> },
 ] as const;
 type ScrollReturn = { y: number; focus?: () => void };
 
@@ -173,7 +174,7 @@ export function StudioAtlas({ index, centerId, view, onView, onFocus, onRead, ma
       <Text style={styles.backText}>{selected ? group ? group.title : 'メモを探す' : fromApart ? '別のまとまり' : '全体図'}</Text>
     </Pressable>}
     {view !== 'list' && <View style={[styles.overview, !root && styles.hidden]}>
-      {view === 'overview' ? <StudioAtlasOverview index={index} centerId={centerId} groups={atlas.nearby} limit={overviewLimit} onGroup={open} onNote={pick}
+      {view === 'overview' ? <StudioAtlasOverview index={index} centerId={centerId} groups={atlas.nearby} depth={atlas.depth} limit={overviewLimit} onGroup={open} onNote={pick}
         onMore={() => setOverviewLimit((value) => value + atlasOverviewBatch)} /> : <>
         <StudioAtlasMindMap index={index} centerId={centerId} atlas={atlas} groups={atlas.nearby} count={atlas.depth.size - 1}
           limit={limit} onOpen={open} onSearch={(focus) => open('all', focus)} />
@@ -181,12 +182,10 @@ export function StudioAtlas({ index, centerId, view, onView, onFocus, onRead, ma
           onPress={() => setLimit((value) => value + batch)} />}
       </>}
       {otherCount > 0 && <Pressable ref={apartButton} accessibilityRole="button" accessibilityLabel={`別のまとまり ${otherCount}件を見る`}
+        accessibilityHint="中心とは別の線でつながるメモや、単独のメモを表示"
         onPress={() => open('apart', () => focusControl(apartButton.current))} style={({ pressed }) => [styles.apart, pressed && styles.pressed]}>
-        <Ionicons name="albums-outline" size={21} color={studioColors.green} />
-        <View style={studioStyles.grow}>
-          <Text style={styles.groupTitle}>別のまとまり</Text>
-          <Text style={styles.groupPreview}>中心から線が続いていないメモ</Text>
-        </View>
+        <StudioMapPreview mode="apart" />
+        <Text style={[styles.groupTitle, studioStyles.grow]}>別のまとまり</Text>
         <Text style={styles.count}>{otherCount}件</Text><Ionicons name="chevron-forward" size={14} color={studioColors.muted} />
       </Pressable>}
     </View>}

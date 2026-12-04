@@ -156,8 +156,10 @@ export default function App() {
   const review = reviewParams?.get('plus');
   useHideNativeSplash(Boolean(DevelopmentPage || review));
   if (PlusComparison && (review === 'map' || review === 'stars' || review === 'connect' || review === 'atelier' || review === 'works')) {
+    const view = reviewParams?.get('view');
     const pattern = review === 'map' ? plusMapPatterns.find(({ id }) => id === reviewParams?.get('pattern'))?.id : undefined;
-    const mindMap = review === 'map' && (Boolean(pattern) || reviewParams?.get('view') === 'mindmap');
+    const mindMap = review === 'map' && (Boolean(pattern) || view === 'mindmap');
+    const reviewView = review === 'atelier' && view === 'library' ? 'library' : review === 'works' && view === 'paper' ? 'paper' : undefined;
     function openPattern(id: PlusMapPattern) {
       const url = new URL(window.location.href);
       url.searchParams.set('view', 'mindmap');
@@ -165,7 +167,7 @@ export default function App() {
       window.location.assign(url.href);
     }
     return <React.Suspense fallback={<ActivityIndicator accessibilityLabel="例の庭を読み込み中" />}>
-      <PlusComparison sample={review} startInMindMap={mindMap} mapPattern={pattern} onMapPattern={mindMap ? openPattern : undefined}
+      <PlusComparison sample={review} reviewView={reviewView} startInMindMap={mindMap} mapPattern={pattern} onMapPattern={mindMap ? openPattern : undefined}
         onClose={() => window.location.assign(pattern ? '../#map-samples' : `../#feature-${review}`)} />
     </React.Suspense>;
   }
