@@ -3,7 +3,7 @@ import * as React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import { connectionId } from '../data/gardenModel';
-import type { StudioPlacement, StudioPreferences } from '../domain/plus/contracts';
+import type { StudioConstellationName, StudioPlacement, StudioPreferences } from '../domain/plus/contracts';
 import type { Suggestion } from '../domain/plus/insights';
 import type { MapIndex } from '../domain/plus/map';
 import { radialGroups } from '../domain/plus/studioAtlas';
@@ -14,7 +14,7 @@ import { triggerLightFeedback, triggerSuccessFeedback } from '../utils/feedback'
 import { toSeedSnippet } from '../utils/seedText';
 import { buttonSelectionProps, focusControl } from './PlusUI';
 import { StudioBranchBrowser } from './StudioBranchBrowser';
-import { StudioConstellations, constellationPalettes } from './StudioConstellations';
+import { StudioConstellations, constellationPalettes, type SaveConstellationName } from './StudioConstellations';
 import { StudioMapCanvas, mapPalettes } from './StudioMapCanvas';
 import { StudioMapConnector } from './StudioMapConnector';
 import { StudioAtlas, type StudioAtlasView } from './StudioAtlas';
@@ -59,7 +59,8 @@ function savedRelations(edges: MapIndex['edges'], seedId: string) {
 }
 
 export function StudioMapPanel({ index, center, selected: mapSelection, settings, hints, preview, immersive, initialAtlas, startExpanded, back, onImmersive,
-  onSearch, onGuide, onSettings, onSelect, onFocus, onRead, onAI, onReview, onWrite, onConnect, onAtelier, materials, canArrange, editRequest, placement, onSavePlacement }: {
+  onSearch, onGuide, onSettings, onSelect, onFocus, onRead, onAI, onReview, onWrite, onConnect, onAtelier, materials, canArrange, editRequest, placement, onSavePlacement,
+  constellationNames, onSaveConstellationName }: {
   index: MapIndex; center: Seed; selected: Seed; settings: StudioPreferences; hints: readonly Suggestion[];
   preview?: { kind: 'suggestions' | 'connection'; label: string; emphasisId?: string; onClose: () => void };
   immersive: boolean; initialAtlas?: boolean; startExpanded?: boolean; back?: { title: string; onPress: () => void }; onImmersive: (next: boolean) => void;
@@ -71,6 +72,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   materials?: StudioMaterials;
   canArrange: boolean; editRequest: number; placement?: readonly StudioPlacement[];
   onSavePlacement: (id: string, next: StudioPlacement[], expected: readonly StudioPlacement[]) => Promise<string | undefined>;
+  constellationNames?: readonly StudioConstellationName[]; onSaveConstellationName?: SaveConstellationName;
 }) {
   const { width, height, fontScale } = useWindowDimensions();
   const compact = width <= 350 || height < 620;
@@ -98,6 +100,8 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const [nearbyFilter, setNearbyFilter] = React.useState<'hidden' | 'all'>('hidden');
   const [branchStart, setBranchStart] = React.useState<string>();
   const [savedBranch, setSavedBranch] = React.useState<{ center: string; from: string; to: string }>();
+  const [recentLinkedNote, setRecentLinkedNote] = React.useState<string>();
+  const [linkedSeed, setLinkedSeed] = React.useState<string>();
   const [fitRequest, setFitRequest] = React.useState(0);
   const closeButton = React.useRef<View>(null);
   const readButton = React.useRef<View>(null);
@@ -120,6 +124,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
   const restoreFocus = React.useRef<View>(null);
   const atCenter = center.id === selected.id;
   const neighbors = React.useMemo(() => [...index.adjacent.get(selected.id) ?? []], [index.adjacent, selected.id]);
+  const canOpenLinkedStars = !preview && canArrange && neighbors.length > 0;
   const routeVia = savedBranch?.center === center.id && savedBranch.to === selected.id &&
     index.adjacent.get(center.id)?.has(savedBranch.from) && index.adjacent.get(savedBranch.from)?.has(savedBranch.to) ? savedBranch.from : undefined;
   const routeTarget = routeVia && savedBranch?.to;
@@ -280,15 +285,23 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     return () => cancelAnimationFrame(frame);
   }, [drawer]);
 
+  React.useEffect(() => {
+    if (layout === 'constellation' && linkedSeed) setLinkedSeed(undefined);
+  }, [layout, linkedSeed]);
+
   function open(next: Drawer, trigger = readButton.current) {
     restoreFocus.current = trigger;
     setDrawer(next);
   }
 
-  function chooseNode(id: string) {
+  function chooseNode(id: string, outerRoute?: readonly string[]) {
     if (editing) {
       setArrangement((before) => before && before.selectedId !== id ? { ...before, selectedId: id } : before);
       return;
+    }
+    if (canOpenBranch && outerRoute && outerRoute.length > 2) {
+      const known = routeTo(id);
+      if (known?.length !== outerRoute.length || outerRoute.some((step, i) => step !== known[i])) enterBranch(outerRoute.slice(0, -1));
     }
     if (layout === 'radial' && !showBeyond && secondary.has(id)) setDepth(true);
     onSelect(id);
@@ -388,6 +401,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
     const source = selected.id;
     const failure = await onConnect(source, target, reason);
     if (failure) return failure;
+    setRecentLinkedNote(target);
     setDrawer(undefined); setFitRequest((value) => value + 1);
     restoreFocus.current = readButton.current;
     const direct = index.adjacent.get(center.id);
@@ -401,6 +415,14 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       chooseFromDrawer(target);
     } else onFocus(source, target);
     triggerSuccessFeedback();
+  }
+
+  function openLinkedStars() {
+    restoreFocus.current = null;
+    setDrawer(undefined);
+    setRecentLinkedNote(undefined);
+    setLinkedSeed(selected.id);
+    onSettings({ layout: 'constellation' });
   }
 
   const connection = { label: 'このメモのつながり', text: `つながり ${neighbors.length}件`, icon: 'git-network-outline' as const,
@@ -457,6 +479,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
       {(settings.layout === 'constellation' || layout === 'constellation') && <View style={[styles.diagram, layout !== 'constellation' && styles.hidden]}>
         <StudioConstellations index={index} centerId={center.id} palette={settings.palette}
           fullScreen={{ active: immersive, label: fullScreenLabel, onPress: toggleFullScreen }} onRead={onRead}
+          names={constellationNames} initialLinkedSeed={linkedSeed} onSaveName={canArrange && !preview ? onSaveConstellationName : undefined}
           materials={materials} onMindMap={(id) => { onFocus(id); onSettings({ layout: 'radial' }); }} />
       </View>}
       {layout === 'list' && back && !editing && <View style={studioStyles.wrap}><StudioAction label="前の中心へ戻る" icon="arrow-back-outline" onPress={back.onPress} /></View>}
@@ -500,6 +523,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
             <Text numberOfLines={1} style={styles.selectionStatus}>{compact && relation ? relation : status}</Text>
             <Text accessibilityRole="header" numberOfLines={1} style={styles.selectionTitle}>{toSeedSnippet(selected, 70)}</Text>
           </View>}
+          {canOpenLinkedStars && selected.id === recentLinkedNote && <IconButton label="つながりの星座を開く" icon="sparkles-outline" onPress={openLinkedStars} />}
           <IconButton label="メモの操作" icon="ellipsis-horizontal" focusRef={menuButton} onPress={() => open('actions', menuButton.current)} />
         </View>
         {!compact && relation && <View style={styles.previewLine}>
@@ -587,6 +611,7 @@ export function StudioMapPanel({ index, center, selected: mapSelection, settings
           <Text accessibilityRole="header" style={studioStyles.subtitle}>{toSeedSnippet(selected, 60)}</Text>
           {!atCenter && neighbors.length > 0 && <StudioAction label={connection.label} title={connection.text} icon={connection.icon}
             onPress={() => setDrawer('relations')} />}
+          {canOpenLinkedStars && <StudioAction label="つながりの星座を開く" title="星座を開く" icon="sparkles-outline" onPress={openLinkedStars} />}
           {!preview && <StudioAction label="このメモからつなぐ" icon="git-branch-outline" onPress={() => setDrawer('connect')} />}
           <StudioAction label="つながるメモを書く" icon="add" onPress={() => { setDrawer(undefined); onWrite(selected.id); }} />
           {onAtelier && !atCenter && <StudioAction label="中心と選んだメモを作業台に置く" title="この2枚でアイデアをつくる" primary

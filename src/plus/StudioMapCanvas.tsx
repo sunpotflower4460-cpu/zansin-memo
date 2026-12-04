@@ -7,7 +7,7 @@ import type { StudioPlacement, StudioPreferences } from '../domain/plus/contract
 import type { Suggestion } from '../domain/plus/insights';
 import type { MapIndex } from '../domain/plus/map';
 import type { RadialGroup } from '../domain/plus/studioAtlas';
-import { canPlaceStudioNode, clampStudioPosition, placeStudioNodes, radialGraph, studioMapLabel, withStudioNodes,
+import { canPlaceStudioNode, clampStudioPosition, expandStudioHorizon, placeStudioNodes, radialGraph, studioMapLabel, studioOuterRowSpace, withStudioNodes,
   type RadialFork, type RadialNeighborhood, type StudioGraph, type StudioNode } from '../domain/plus/studioGraph';
 import type { Seed } from '../domain/types';
 import { theme } from '../styles/theme';
@@ -84,7 +84,7 @@ function foldedBranch(graph: StudioGraph, groups: readonly RadialGroup[], select
     if (!anchor) return [];
     const count = group.seedIds.reduce((total, id) => total + Number(!visible.has(id)), 0);
     if (count < 2) return [];
-    const slot = outermost.find(({ seed, isCenter, suggested }) => !isCenter && !suggested && seed.id !== selected &&
+    const slot = outermost.find(({ seed, isCenter, suggested, outerRoute }) => !isCenter && !suggested && !outerRoute && seed.id !== selected &&
       seed.id !== emphasisId && !parents.has(seed.id) && group.seedIds.includes(seed.id));
     return slot ? [{ group, anchor, slot, count: count + 1 }] : [];
   });
@@ -101,7 +101,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
     forks: readonly RadialFork[]; onForks: () => void; forksButton: React.Ref<View> };
   hasUnshownBranch?: (id: string, shown: ReadonlySet<string>) => boolean;
   moreButton: React.Ref<View>; foldedButton: React.Ref<View>;
-  onAtlas?: () => void; atlasButton: React.Ref<View>; onSelect: (id: string) => void; fitRequest: number;
+  onAtlas?: () => void; atlasButton: React.Ref<View>; onSelect: (id: string, outerRoute?: readonly string[]) => void; fitRequest: number;
   placement?: readonly StudioPlacement[]; arrange?: Arrange; fullScreen?: { active: boolean; label: string; onPress: () => void };
 }) {
   const { fontScale } = useWindowDimensions();
@@ -132,8 +132,13 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
   const automatic = React.useMemo(() => {
     const size = { width, height };
     if (!width || !height) return undefined;
-    return radialGraph(index, center, size, suggestions, showBeyond, emphasisId, selected, neighborhood, { overviewScale, branchPath, forks });
-  }, [branchPath, center, emphasisId, forks, height, index, neighborhood, overviewScale, selected, showBeyond, suggestions, width]);
+    const options = { overviewScale, branchPath, forks };
+    const near = radialGraph(index, center, size, suggestions, showBeyond, emphasisId, selected, neighborhood, options);
+    if (!wide || !groups || height < 206) return near;
+    const compact = { width, height: height - studioOuterRowSpace };
+    const inner = radialGraph(index, center, compact, suggestions, showBeyond, emphasisId, selected, neighborhood, options);
+    return expandStudioHorizon(index, center.id, size, near, inner, suggestions, overviewScale, branchPath, selected);
+  }, [branchPath, center, emphasisId, forks, groups, height, index, neighborhood, overviewScale, selected, showBeyond, suggestions, wide, width]);
   const placed = React.useMemo(() => automatic && placement ? placeStudioNodes(automatic, { width, height }, placement) : automatic,
     [automatic, height, placement, width]);
   const graph = React.useMemo(() => drag && placed
@@ -306,7 +311,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
   const hasCandidates = lines.some(({ line }) => line.suggested);
   const moved = viewScale !== 1;
   const shownByFold = viewScale > 1 ? 0 : folded?.count ?? 0;
-  const showMore = graph && (graph.hidden > 0 || folded) && hidden > shownByFold;
+  const showMore = graph && (graph.hidden > 0 || folded || (wide && graph.nodes.some(({ outerRoute }) => outerRoute))) && hidden > shownByFold;
   const moreTitle = branchId ? 'この枝の続き' : groups ? '続きの枝' : 'ほかのメモ';
   const hasForks = !!branch?.forks.length;
   const compactTools = hasForks && showMore && width < (back ? 560 : 400);
@@ -340,7 +345,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
               })}
             </Svg>
           </View>
-          {graph.nodes.map(({ seed, x, y, width: nodeWidth, height: nodeHeight, isCenter, suggested, alternate, via: parent }) => {
+          {graph.nodes.map(({ seed, x, y, width: nodeWidth, height: nodeHeight, isCenter, suggested, alternate, outerRoute, via: parent }) => {
             if (seed.id === omittedId) return null;
             const active = seed.id === selected;
             const anchor = seed.id === branchId;
@@ -355,7 +360,7 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
             const labelText = studioMapLabel(title, Math.floor((nodeWidth - 16) / (fontSize * Math.min(fontScale, 1.28))));
             const moving = drag?.node.seed.id === seed.id;
             const canExtend = !filled && !suggested && folded?.group.anchorId !== seed.id && hasUnshownBranch?.(seed.id, shownIds);
-            const context = suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の起点'
+            const context = suggested ? '理由と原文を確認できます' : filled ? '地図の中心のメモ' : anchor ? '開いている枝の起点' : outerRoute ? `中心から${outerRoute.length - 1}つ先のメモ`
               : fork ? `「${toSeedSnippet(fork, 40)}」から分かれるメモ` : depth ? `中心から${depth}つ先のメモ` : undefined;
             return <Pressable key={seed.id} ref={seed.id === firstNextStep ? branch?.nextNote : undefined}
               testID={`studio-map-node-${seed.id}`} accessibilityRole="button"
@@ -370,13 +375,13 @@ export function StudioMapCanvas({ index, center, selected, emphasisId, route, pa
                 if (node) nudge(node, event.nativeEvent.actionName);
               } : undefined}
               onPress={() => {
-                if (!dragged.current) onSelect(seed.id);
+                if (!dragged.current) onSelect(seed.id, outerRoute);
                 dragged.current = false;
               }}
               style={({ pressed }) => [styles.node, { left: x - nodeWidth / 2, top: y - nodeHeight / 2, width: nodeWidth, height: nodeHeight,
                 backgroundColor: filled ? colors.center : anchor || nextStep || (active && !suggested) ? colors.bundle : parent && !alternate ? colors.step : colors.node,
                 borderColor: moving && !drag?.valid ? '#b34839' :
-                  suggested ? colors.candidate : active || intermediate ? colors.highlight : nextStep ? colors.line : colors.border,
+                  suggested ? colors.candidate : active || intermediate ? colors.highlight : nextStep || outerRoute ? colors.line : colors.border,
                 borderWidth: active || suggested ? 2 : intermediate || nextStep ? 1.5 : 1, borderStyle: suggested ? 'dashed' : 'solid',
                 opacity: pressed ? 0.78 : 1, zIndex: moving ? 2 : 1 },
               filled && styles.centerNode, moving && styles.moving]}>

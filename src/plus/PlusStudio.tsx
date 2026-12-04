@@ -10,7 +10,7 @@ import { insightMaterials, isInsightCurrent, settleInsight, type Suggestion } fr
 import { indexMap } from '../domain/plus/map';
 import { permissionFor } from '../domain/plus/proposalPrivacy';
 import { restoreProposalPair, updateSeedPermission } from '../domain/plus/proposals';
-import { initialStudioPreferences, saveStudioArrangement, saveStudioPreferences } from '../domain/plus/studio';
+import { initialStudioPreferences, saveStudioArrangement, saveStudioConstellationName, saveStudioPreferences } from '../domain/plus/studio';
 import { createId } from '../utils/ids';
 import { toSeedSnippet } from '../utils/seedText';
 import { failureText } from '../utils/failureText';
@@ -210,6 +210,10 @@ export function PlusStudio({ writer, initialDestination, startInMindMap, canArra
           emphasisId: preview.emphasisId, onClose: closePreview }}
         immersive={immersive} initialAtlas={initialDestination === 'map' && !startInMindMap} startExpanded={startInMindMap}
         onImmersive={setImmersive} editRequest={editRequest} canArrange={canArrange()}
+        constellationNames={store.studioConstellationNames} onSaveConstellationName={async (seedId, name, expected) => {
+          const result = await writer.run(requirePlusAccess(saveStudioConstellationName(seedId, name, expected, createId()), canArrange));
+          return result.ok ? undefined : failureText(result, '星座の名前を保存できませんでした。');
+        }}
         placement={!preview ? store.studioArrangements?.find((item) => item.centerId === center.id)?.placements : undefined}
         onSavePlacement={async (id, next, expected) => {
           const result = await writer.run(requirePlusAccess(saveStudioArrangement(id, next, expected, createId()), canArrange));

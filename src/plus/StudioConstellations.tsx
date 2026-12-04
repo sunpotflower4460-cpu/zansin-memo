@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as React from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Line } from 'react-native-svg';
-import type { StudioPreferences } from '../domain/plus/contracts';
+import { studioConstellationNameLimit, type StudioConstellationName, type StudioPreferences } from '../domain/plus/contracts';
 import type { MapIndex } from '../domain/plus/map';
 import { studioGroupPreview, topicConstellations } from '../domain/plus/studioAtlas';
 import { constellationFigure, constellationGroups, type ConstellationFigure, type ConstellationGroup } from '../domain/plus/studioGraph';
@@ -23,6 +23,43 @@ type SkyColors = typeof constellationPalettes[StudioPreferences['palette']];
 const directoryPage = 18;
 const notePage = 12;
 const diagramPage = 6;
+const noNames: readonly StudioConstellationName[] = [];
+
+export type SaveConstellationName = (seedId: string, name: string, expected?: StudioConstellationName) => Promise<string | undefined>;
+
+function ConstellationNameEditor({ group, onSave, onClose }: {
+  group: ConstellationGroup; onSave: SaveConstellationName; onClose: () => void;
+}) {
+  const [original] = React.useState(() => ({ name: group.customName, seedId: group.customName?.anchorSeedId ?? group.seedIds[0] }));
+  const [name, setName] = React.useState(original.name?.name ?? '');
+  const [error, setError] = React.useState<string>();
+  const [saving, setSaving] = React.useState(false);
+  const saveLock = React.useRef(false);
+  async function save() {
+    if (!name.trim() || saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const failure = await onSave(original.seedId, name, original.name);
+      if (failure) setError(failure);
+      else onClose();
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
+  }
+  return <View style={studioStyles.card} onAccessibilityEscape={saving ? undefined : onClose}>
+    <Text style={studioStyles.subtitle}>星座の名前</Text>
+    <PlusInput accessibilityLabel="星座の名前" autoFocus placeholder={group.label} value={name} onChangeText={setName}
+      maxLength={studioConstellationNameLimit} editable={!saving} returnKeyType="done" onSubmitEditing={() => void save()} />
+    {!!error && <Text accessibilityLiveRegion="polite" style={studioStyles.error}>{error}</Text>}
+    <View style={studioStyles.wrap}>
+      <StudioAction label="星座の名前を保存" title="保存" icon="checkmark" primary disabled={saving || !name.trim()} onPress={() => void save()} />
+      <StudioAction label="名前の編集をやめる" title="キャンセル" disabled={saving} onPress={onClose} />
+    </View>
+  </View>;
+}
 
 function groupBasis(group: ConstellationGroup) {
   if (group.basis === 'category') return '共通のカテゴリ';
@@ -99,29 +136,33 @@ function StarDiagram({ figure, colors, index, selected, onPick }: {
   </View>;
 }
 
-export function StudioConstellations({ index, centerId, palette, fullScreen, onRead, onMindMap, materials }: {
+export function StudioConstellations({ index, centerId, palette, fullScreen, onRead, onMindMap, materials, names = noNames, initialLinkedSeed, onSaveName }: {
   index: MapIndex; centerId: string; palette: StudioPreferences['palette'];
   fullScreen: { active: boolean; label: string; onPress: () => void };
   onRead: (id: string, onReturn: () => void, backLabel?: string) => void; onMindMap: (id: string) => void; materials?: StudioMaterials;
+  names?: readonly StudioConstellationName[]; initialLinkedSeed?: string; onSaveName?: SaveConstellationName;
 }) {
   const colors = constellationPalettes[palette];
   const { width, height, fontScale } = useWindowDimensions();
-  const [lens, setLens] = React.useState<'topics' | 'links'>('topics');
+  const [lens, setLens] = React.useState<'topics' | 'links'>(initialLinkedSeed ? 'links' : 'topics');
   const topics = lens === 'topics';
-  const groups = React.useMemo(() => topics ? topicConstellations(index) : constellationGroups(index), [index, topics]);
-  const [groupId, setGroupId] = React.useState<string>();
+  const groups = React.useMemo(() => topics ? topicConstellations(index) : constellationGroups(index, names), [index, names, topics]);
+  const [initialGroup] = React.useState(() => initialLinkedSeed ? groups.find(({ linked, seedIds }) => linked && seedIds.includes(initialLinkedSeed)) : undefined);
+  const [groupId, setGroupId] = React.useState(initialGroup?.id);
   const [seedId, setSeedId] = React.useState<string>();
   const [query, setQuery] = React.useState('');
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [filter, setFilter] = React.useState('');
   const [groupLimit, setGroupLimit] = React.useState(directoryPage);
   const [noteLimit, setNoteLimit] = React.useState(notePage);
-  const [plot, setPlot] = React.useState<number>();
+  const [plot, setPlot] = React.useState<number | undefined>(() => initialGroup && initialGroup.seedIds.length <= diagramPage && fontScale <= 1.3 ? 0 : undefined);
+  const [editingName, setEditingName] = React.useState(false);
   const scroll = React.useRef<ScrollView>(null);
   const back = React.useRef<View>(null);
   const original = React.useRef<View>(null);
+  const nameButton = React.useRef<View>(null);
   const returnTo = React.useRef<View>(null);
-  const jump = React.useRef<number>(undefined);
+  const jump = React.useRef<number>(initialGroup ? 0 : undefined);
   const offset = React.useRef(0);
   const directoryOffset = React.useRef(0);
   const groupOffset = React.useRef(0);
@@ -172,6 +213,7 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
 
   function enter(next: ConstellationGroup, initialFilter = '') {
     Keyboard.dismiss();
+    setEditingName(false);
     directoryOffset.current = offset.current;
     jump.current = 0; setGroupId(next.id); setSeedId(undefined);
     setFilterOpen(Boolean(initialFilter)); setFilter(initialFilter); setNoteLimit(notePage);
@@ -186,10 +228,16 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
     setSeedId(id);
   }
   function goBack() {
+    if (editingName) { closeNameEditor(); return; }
     Keyboard.dismiss();
     jump.current = selectedStar ? undefined : selected ? groupOffset.current : directoryOffset.current;
     if (selected) setSeedId(undefined);
     else setGroupId(undefined);
+  }
+  function closeNameEditor() {
+    Keyboard.dismiss();
+    setEditingName(false);
+    requestAnimationFrame(() => focusControl(nameButton.current));
   }
   const screenTitle = detailOnly ? toSeedSnippet(detailOnly, 80) : group?.label ?? (topics ? '話題の星座' : 'つながりの星座');
   const context = detailOnly ? group?.label : group ? groupReason(group) : topics ? undefined : '保存した線でたどれるメモ';
@@ -219,6 +267,11 @@ export function StudioConstellations({ index, centerId, palette, fullScreen, onR
         </View>}
       </View>}
     </View>
+    {group?.linked && !detailOnly && onSaveName && (editingName
+      ? <ConstellationNameEditor key={group.id} group={group} onSave={onSaveName} onClose={closeNameEditor} />
+      : <View style={studioStyles.wrap}><StudioAction label={group.customName ? '星座の名前を変更' : '星座に名前を付ける'}
+        title={group.customName ? '名前を変更' : '名前を付ける'} icon="create-outline" focusRef={nameButton}
+        onPress={() => { setEditingName(true); scroll.current?.scrollTo({ y: 0, animated: false }); }} /></View>)}
     {!group && <>
       <StudioSegments value={lens} label="星座の集め方"
         items={[{ id: 'topics', label: '話題', accessibilityLabel: '話題で集める', preview: <StudioSkyPreview space={colors.space} /> },

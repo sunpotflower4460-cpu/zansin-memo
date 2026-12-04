@@ -3,8 +3,9 @@ import test from 'node:test';
 import { buildSeed } from '../domain/gardenCommands';
 import { insightMaterials, rankInsights, settleInsight, shortlistInsights } from '../domain/plus/insights';
 import { indexMap } from '../domain/plus/map';
-import { adjacentMonth, monthDays, recordDays, saveReflection, saveStudioArrangement, saveStudioPreferences } from '../domain/plus/studio';
-import { canPlaceStudioNode, constellationFigure, constellationGroups, placeStudioNodes, radialBranch, radialForks, radialGraph, radialNeighbors, studioMapLabel } from '../domain/plus/studioGraph';
+import { adjacentMonth, monthDays, recordDays, saveReflection, saveStudioArrangement, saveStudioConstellationName, saveStudioPreferences } from '../domain/plus/studio';
+import { canPlaceStudioNode, constellationFigure, constellationGroups, expandStudioHorizon, placeStudioNodes, radialBranch, radialForks, radialGraph,
+  radialNeighbors, studioMapLabel, studioOuterRowSpace } from '../domain/plus/studioGraph';
 import { buildPlusTextExport } from '../utils/plusExport';
 import { connectionId, makeConnection } from './gardenModel';
 import { emptyStoreV3, parseStoreV3, serializeStoreV3 } from './gardenV3Model';
@@ -308,6 +309,59 @@ test('a saved link between neighboring cards stays on the same side of a small m
     assert.ok(second.y - first.y > (first.height + second.height) / 2);
     assert.ok(graph.lines.some(({ id, suggested }) => id === connectionId(first.seed.id, second.seed.id) && !suggested));
   }
+});
+
+test('zooming out uncovers actual outer notes and leaves their paths tappable on a narrow map', () => {
+  const seeds = ['walk', 'street', 'photo', 'letter', 'reply', 'meet', 'market'].map((id) => buildSeed(id, { body: id }, today));
+  const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [0, 6]]
+    .map(([a, b]) => makeConnection(seeds[a].id, seeds[b].id, 'manual', today));
+  const index = indexMap(seeds, edges);
+  const frame = { width: 296, height: 238 };
+  const innerFrame = { ...frame, height: frame.height - studioOuterRowSpace };
+  const center = seeds[0];
+  for (const [scale, nextId] of [[0.8, 'letter'], [0.68, 'reply']] as const) {
+    const options = { overviewScale: scale };
+    const near = radialGraph(index, center, frame, [], true, undefined, 'photo', undefined, options);
+    const inner = radialGraph(index, center, innerFrame, [], true, undefined, 'photo', undefined, options);
+    const wider = expandStudioHorizon(index, center.id, frame, near, inner, [], scale, undefined, 'photo');
+    assert.ok(wider.nodes.length > near.nodes.length);
+    const outward = wider.nodes.find(({ seed }) => seed.id === nextId);
+    assert.deepEqual(outward?.outerRoute, seeds.slice(0, nextId === 'letter' ? 4 : 5).map(({ id }) => id));
+    assert.ok(wider.nodes.some(({ seed }) => seed.id === 'photo'));
+    assert.ok(wider.lines.every(({ id }) => edges.some((edge) => edge.id === id)));
+    for (const node of wider.nodes) {
+      assert.ok(node.width >= 44 && node.height >= 44);
+      assert.ok(canPlaceStudioNode(wider, node, node));
+    }
+  }
+  const branchPath = ['walk', 'street', 'photo', 'letter'];
+  const second = radialBranch(index, branchPath);
+  const options = { branchPath, overviewScale: 0.8, forks: radialForks(index, branchPath, second) };
+  const neighborhood = { ...radialNeighbors(index, center), second };
+  const near = radialGraph(index, center, frame, [], true, undefined, 'letter', neighborhood, options);
+  const inner = radialGraph(index, center, innerFrame, [], true, undefined, 'letter', neighborhood, options);
+  const wider = expandStudioHorizon(index, center.id, frame, near, inner, [], 0.8, branchPath, 'letter');
+  assert.deepEqual(wider.nodes.find(({ seed }) => seed.id === 'meet')?.outerRoute, [...branchPath, 'reply', 'meet']);
+});
+
+test('a saved constellation name stays with its notes after reload and after its group grows', () => {
+  const seeds = ['market', 'photo', 'a-early', 'unlinked'].map((id) => buildSeed(id, { body: id }, today));
+  const firstLink = makeConnection('market', 'photo', 'manual', today);
+  const base = { ...emptyStoreV3(), seeds, connections: [firstLink] };
+  const name = '港の朝の星座';
+  assert.ok('rejected' in saveStudioConstellationName('unlinked', name, undefined, 'unlinked-title').apply(base));
+  const named = saveStudioConstellationName('market', ` ${name} `, undefined, 'name').apply(base);
+  assert.ok(!('rejected' in named));
+  const loaded = parseStoreV3(serializeStoreV3(named));
+  assert.ok(loaded.ok);
+  const grown = { ...loaded.store, connections: [...loaded.store.connections, makeConnection('a-early', 'photo', 'manual', today)] };
+  const group = constellationGroups(indexMap(seeds, grown.connections), grown.studioConstellationNames).find(({ linked }) => linked);
+  assert.equal(group?.id, 'connections:a-early');
+  assert.equal(group?.label, name);
+  const renamed = saveStudioConstellationName('a-early', '朝の港を歩く', group?.customName, 'rename').apply(grown);
+  assert.ok(!('rejected' in renamed));
+  assert.deepEqual(renamed.studioConstellationNames, [{ anchorSeedId: 'market', name: '朝の港を歩く' }]);
+  assert.ok('rejected' in saveStudioConstellationName('market', '古い編集', group?.customName, 'stale').apply(renamed));
 });
 
 test('Studio preferences and reflections round-trip without requiring new fields in old gardens', () => {

@@ -185,6 +185,8 @@ const studioPreferences = object({
 const studioPlacement = object({ seedId: id, x: z.number().min(-1).max(1), y: z.number().min(-1).max(1) });
 const studioArrangement = object({ centerId: id, placements: z.array(studioPlacement) })
   .refine(({ placements }) => new Set(placements.map(({ seedId }) => seedId)).size === placements.length);
+export const studioConstellationNameLimit = 60;
+const studioConstellationName = object({ anchorSeedId: id, name: text.trim().min(1).max(studioConstellationNameLimit) });
 const reflection = object({ day: z.iso.date(), body: text.min(1), updatedAt: time });
 
 export const gardenV3 = object({
@@ -197,6 +199,8 @@ export const gardenV3 = object({
   studioPreferences: studioPreferences.optional(), reflections: z.array(reflection).optional(),
   studioArrangements: z.array(studioArrangement).refine((arrangements) =>
     new Set(arrangements.map(({ centerId }) => centerId)).size === arrangements.length).optional(),
+  studioConstellationNames: z.array(studioConstellationName).refine((names) =>
+    new Set(names.map(({ anchorSeedId }) => anchorSeedId)).size === names.length).optional(),
 });
 
 export type GardenStoreV3 = z.infer<typeof gardenV3>;
@@ -217,6 +221,7 @@ export type MapView = z.infer<typeof mapView>;
 export type MapReturnContext = z.infer<typeof mapReturnContext>;
 export type StudioPreferences = z.infer<typeof studioPreferences>;
 export type StudioPlacement = z.infer<typeof studioPlacement>;
+export type StudioConstellationName = z.infer<typeof studioConstellationName>;
 export type AtelierProject = z.infer<typeof atelierProject>;
 export type AtelierDraft = z.infer<typeof atelierDraft>;
 export type AtelierRevision = z.infer<typeof atelierRevision>;

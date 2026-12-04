@@ -154,6 +154,13 @@ const previewKey = 'kizashi-plus-preview:kizashi-notes:garden:v3';
     await switchPattern('paths', '枝の先へ伸びる', '旅のしおり');
     const mapNote = (name) => canvas.getByRole('button', { name, exact: true });
     const continuationMark = (name) => mapNote(name).getByTestId('studio-map-continuation-mark');
+    assert.equal(await mapNote('旅の便り').count(), 0);
+    const localCount = await canvas.getByTestId(/^studio-map-node-/).count();
+    await button('地図を縮小').click();
+    await mapNote('旅の便り').waitFor();
+    assert.ok(await canvas.getByTestId(/^studio-map-node-/).count() > localCount);
+    await button('地図を画面に合わせる').click();
+    await mapNote('旅の便り').waitFor({ state: 'detached' });
     // The map previews another step before the note is selected.
     await continuationMark('港の写真').waitFor();
     assert.equal(await mapNote('港の写真').getAttribute('aria-pressed'), 'false');

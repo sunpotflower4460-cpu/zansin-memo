@@ -345,7 +345,9 @@ async function checkDenseSmallMap(browser) {
     const { seeds, connections } = buildPlusExample(64);
     const longNote = seeds.find(({ id }) => id === 'example-46');
     longNote.body = `${'川沿いの道で気づいたこと。'.repeat(15)}遠くの灯りを見つけた。`;
-    await page.addInitScript(({ key, example }) => localStorage.setItem(key, JSON.stringify(example)), {
+    await page.addInitScript(({ key, example }) => {
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(example));
+    }, {
       key: storeKey, example: { ...emptyStoreV3(), seeds, connections },
     });
     await page.goto(url);
@@ -511,6 +513,23 @@ async function checkDenseSmallMap(browser) {
     assert.equal(saved.connections.length, connections.length + 1);
     assert.deepEqual([added.aSeedId, added.bSeedId, added.note], ['example-1', 'example-6', reason]);
     assert.ok(!saved.connections.some(({ aSeedId, bSeedId }) => aSeedId === 'example-0' && bSeedId === 'example-6'));
+    await button('つながりの星座を開く').tap();
+    await page.getByRole('heading', { name: '散歩の記録', exact: true }).waitFor();
+    await button('星座に名前を付ける').tap();
+    await page.getByLabel('星座の名前', { exact: true }).fill('雨上がりの散歩');
+    await button('星座の名前を保存').tap();
+    await page.getByRole('heading', { name: '雨上がりの散歩', exact: true }).waitFor();
+    await button('星座の名前を変更').tap();
+    await page.getByLabel('星座の名前', { exact: true }).fill('雨上がりの光');
+    await button('星座の名前を保存').tap();
+    await page.getByRole('heading', { name: '雨上がりの光', exact: true }).waitFor();
+    await page.reload();
+    await button('無料と Plus を比較').tap();
+    const plus = page.getByRole('switch', { name: 'Plus を試す' });
+    if (!await plus.isChecked()) await plus.tap();
+    await button('つながりで集める').tap();
+    await button('「雨上がりの光」の星座を開く').tap();
+    await page.getByRole('heading', { name: '雨上がりの光', exact: true }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

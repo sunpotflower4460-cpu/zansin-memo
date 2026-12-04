@@ -1,17 +1,18 @@
 import { connectionId } from '../../data/gardenModel';
 import { toSeedSnippet } from '../../utils/seedText';
 import type { Seed } from '../types';
-import type { StudioPlacement } from './contracts';
+import type { StudioConstellationName, StudioPlacement } from './contracts';
 import type { Suggestion } from './insights';
 import { mapGroups, type MapIndex } from './map';
 
 type Size = { width: number; height: number };
 type Cell = { x: number; y: number; width: number; height: number };
-export type StudioNode = Cell & { seed: Seed; isCenter: boolean; suggested: boolean; via?: string; alternate?: boolean };
+export type StudioNode = Cell & { seed: Seed; isCenter: boolean; suggested: boolean; via?: string; alternate?: boolean; outerRoute?: readonly string[] };
 type Node = StudioNode;
 type Line = { id: string; a: Node; b: Node; suggested: boolean };
 export type StudioGraph = { nodes: Node[]; lines: Line[]; hidden: number; scope: number };
-export type ConstellationGroup = { id: string; label: string; seedIds: string[]; linked: boolean; basis?: 'category' | 'word' | 'ungrouped' };
+export type ConstellationGroup = { id: string; label: string; seedIds: string[]; linked: boolean;
+  basis?: 'category' | 'word' | 'ungrouped'; customName?: StudioConstellationName };
 type Star = { id: string; x: number; y: number; anchor: boolean };
 export type ConstellationFigure = { stars: Star[]; lines: { id: string; a: Star; b: Star }[] };
 export type RadialNeighbor = { id: string; via?: string };
@@ -272,12 +273,107 @@ export function radialGraph(index: MapIndex, center: Seed, { width, height }: Si
   return { nodes, lines: linkGraph(index, nodes, hints), hidden: scope - nodes.length, scope };
 }
 
-export function constellationGroups(index: MapIndex): ConstellationGroup[] {
+export const studioOuterRowSpace = 60;
+
+export function expandStudioHorizon(index: MapIndex, centerId: string, frame: Size, near: StudioGraph, inner: StudioGraph,
+  suggestions: readonly Suggestion[], scale: number, branchPath: readonly string[] = [centerId], selected?: string): StudioGraph {
+  const { width, height } = frame;
+  const inset = 8;
+  const gap = 7;
+  const slots = Math.min(7, Math.floor((width - 2 * inset + gap) / 68));
+  if (slots < 2) return near;
+  const cardWidth = Math.min(114, (width - 2 * inset - (slots - 1) * gap) / slots);
+  const cardHeight = 44;
+  const rowY = height - 82;
+  const reach = branchPath.length + (scale < 0.72 ? 4 : 3) - Number(branchPath.length > 1);
+  const direct = index.adjacent.get(centerId);
+  const nearby = new Set(near.nodes.map(({ seed }) => seed.id));
+  const shown = new Set(inner.nodes.map(({ seed }) => seed.id));
+
+  function hasDrawnNeighbor(id: string) {
+    for (const peer of index.adjacent.get(id) ?? []) if (shown.has(peer)) return true;
+    return false;
+  }
+
+  function routeFor(node: StudioNode): readonly string[] | undefined {
+    if (node.suggested) return undefined;
+    const id = node.seed.id;
+    const at = branchPath.indexOf(id);
+    if (at >= 0) return branchPath.slice(0, at + 1);
+    const from = node.via;
+    const fork = from ? branchPath.indexOf(from) : -1;
+    if (fork >= 0) return [...branchPath.slice(0, fork + 1), id];
+    if (from && direct?.has(from)) return [centerId, from, id];
+    if (direct?.has(id)) return [centerId, id];
+  }
+
+  type Source = { route: readonly string[]; x: number };
+  const sources = inner.nodes.flatMap((node) => {
+    const route = routeFor(node);
+    return route ? [{ route, x: node.x }] : [];
+  }).sort((a, b) => b.route.length - a.route.length);
+  const outer: Source[] = [];
+  const selectedNote = selected && !shown.has(selected) ? near.nodes.find(({ seed }) => seed.id === selected) : undefined;
+  if (selectedNote) {
+    const route = routeFor(selectedNote);
+    if (!route || !hasDrawnNeighbor(selectedNote.seed.id)) return near;
+    outer.push({ route, x: selectedNote.x });
+    shown.add(selectedNote.seed.id);
+    sources.unshift(outer[0]);
+  }
+
+  while (sources.length && outer.length < slots) {
+    const source = sources.shift()!;
+    const { route, x } = source;
+    if (route.length >= reach) continue;
+    let next: string | undefined;
+    for (const id of index.adjacent.get(route.at(-1)!) ?? []) {
+      if (shown.has(id) || route.includes(id) || branchPath.includes(id)) continue;
+      next ??= id;
+      if (!nearby.has(id)) { next = id; break; }
+    }
+    if (next === undefined) continue;
+    const extra = { route: direct?.has(next) ? [centerId, next] : [...route, next], x };
+    outer.push(extra);
+    shown.add(next);
+    sources.unshift(extra);
+    sources.push(source);
+  }
+
+  if (!outer.some(({ route }) => !nearby.has(route.at(-1)!))) return near;
+  for (const node of near.nodes) {
+    if (outer.length >= slots) break;
+    if (shown.has(node.seed.id)) continue;
+    const route = routeFor(node);
+    if (!route || !hasDrawnNeighbor(node.seed.id)) continue;
+    outer.push({ route, x: node.x });
+    shown.add(node.seed.id);
+  }
+  const cards = outer.sort((a, b) => a.x - b.x || a.route.length - b.route.length).map(({ route }, i): StudioNode => ({
+    seed: index.byId.get(route.at(-1)!)!, via: route.at(-2), outerRoute: route,
+    x: width / 2 + (i - (outer.length - 1) / 2) * (cardWidth + gap), y: rowY,
+    width: cardWidth, height: route.length === 1 ? 50 : cardHeight, isCenter: route.length === 1, suggested: false,
+  }));
+  if (cards.some((card) => inner.nodes.some((node) => overlaps(card, node, 3)))) return near;
+  const nodes = [...inner.nodes, ...cards];
+  const scope = Math.max(near.scope, nodes.length);
+  return { nodes, lines: linkGraph(index, nodes, [...suggestions]), scope, hidden: scope - nodes.length };
+}
+
+export function constellationGroups(index: MapIndex, names: readonly StudioConstellationName[] = []): ConstellationGroup[] {
   const groups = mapGroups({ ...index, seeds: index.live, missing: 0 }, []);
+  const namesByAnchor = new Map(names.map((entry, order) => [entry.anchorSeedId, { entry, order }]));
   return groups.map(({ id, seedIds, kind }) => {
     const linked = kind === 'connections';
     const ordered = linked ? [...seedIds].sort((a, b) => (index.adjacent.get(b)?.size ?? 0) - (index.adjacent.get(a)?.size ?? 0) || a.localeCompare(b)) : seedIds;
-    return { id, label: linked ? toSeedSnippet(index.byId.get(ordered[0])!, 35) : 'つながりのないメモ', seedIds: ordered, linked };
+    let newest: { entry: StudioConstellationName; order: number } | undefined;
+    if (linked) for (const seedId of seedIds) {
+      const named = namesByAnchor.get(seedId);
+      if (named && (!newest || named.order > newest.order)) newest = named;
+    }
+    const customName = newest?.entry;
+    const label = customName?.name ?? (linked ? toSeedSnippet(index.byId.get(ordered[0])!, 35) : 'つながりのないメモ');
+    return { id, label, seedIds: ordered, linked, ...(customName && { customName }) };
   }).sort((a, b) => Number(b.linked) - Number(a.linked) || b.seedIds.length - a.seedIds.length || a.id.localeCompare(b.id));
 }
 
